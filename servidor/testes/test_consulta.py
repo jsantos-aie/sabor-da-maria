@@ -1,0 +1,133 @@
+"""A resposta que a ferramenta consultar_despensa entrega ao agente. Sem MCP e sem modelo."""
+
+import pytest
+
+from sabor.consulta import consultar
+
+from conftest import PLANILHA_REAL
+
+
+def test_200_g_de_frango_custam_2_80():
+    resposta = consultar(PLANILHA_REAL, "frango", 200, "g")
+    assert resposta["situacao"] == "calculado"
+    assert resposta["ingrediente"] == "Peito de frango"
+    assert resposta["custo"] == "R$ 2,80"
+    assert resposta["quantidade"] == "200 g"
+    assert resposta["conta"] == "200 g × R$ 0,014 por g = R$ 2,80"
+    assert resposta["custo_unitario_vem_de"] == "R$ 28,00 pagos por 2000 g"
+
+
+@pytest.mark.parametrize(
+    ("ingrediente", "quantidade", "unidade", "custo"),
+    [("ovo", 1, "un", "R$ 0,80"), ("alcaparras", 30, "g", "R$ 1,23"), ("azeite", 100, "ml", "R$ 6,20")],
+)
+def test_demais_casos_do_prd(ingrediente, quantidade, unidade, custo):
+    assert consultar(PLANILHA_REAL, ingrediente, quantidade, unidade)["custo"] == custo
+
+
+def test_quantidade_chega_como_float_do_json_e_nao_estraga_a_conta():
+    assert consultar(PLANILHA_REAL, "frango", 0.2, "kg")["custo"] == "R$ 2,80"
+    assert consultar(PLANILHA_REAL, "frango", "0,2", "kg")["custo"] == "R$ 2,80"
+
+
+def test_cobertura_de_chocolate_pede_o_peso_e_nao_traz_valor():
+    resposta = consultar(PLANILHA_REAL, "cobertura de chocolate", 50, "g")
+    assert resposta["situacao"] == "sem_custo_nessa_unidade"
+    assert "custo" not in resposta
+    assert "peso" in resposta["motivo"]
+    assert resposta["falta_perguntar"] == "o peso de uma unidade de Cobertura de chocolate"
+
+
+def test_ingrediente_que_nao_existe():
+    resposta = consultar(PLANILHA_REAL, "trufa negra", 10, "g")
+    assert resposta["situacao"] == "nao_encontrado"
+    assert "custo" not in resposta
+
+
+def test_nome_ambiguo_lista_os_candidatos():
+    resposta = consultar(PLANILHA_REAL, "feijão", 100, "g")
+    assert resposta["situacao"] == "ambiguo"
+    assert resposta["candidatos"] == ["Feijão carioquinha", "Feijão preto"]
+    assert "custo" not in resposta
+
+
+def test_sem_ingrediente_lista_a_despensa_inteira():
+    resposta = consultar(PLANILHA_REAL)
+    assert resposta["situacao"] == "lista"
+    assert len(resposta["itens"]) == 37
+    frango = next(item for item in resposta["itens"] if item["ingrediente"] == "Peito de frango")
+    assert frango == {
+        "ingrediente": "Peito de frango",
+        "em_estoque": "2000 g",
+        "custo_unitario": "R$ 0,014 por g",
+        "custo_unitario_vem_de": "R$ 28,00 pagos por 2000 g",
+    }
+
+
+def test_item_comprado_por_unidade_avisa_que_nao_tem_custo_por_peso():
+    resposta = consultar(PLANILHA_REAL, "cobertura de chocolate")
+    assert resposta["situacao"] == "encontrado"
+    item = resposta["itens"][0]
+    assert item["custo_unitario"] == "R$ 79,90 por un"
+    assert "peso" in item["observacao"]
+
+
+def test_so_o_ingrediente_devolve_o_item_sem_calcular():
+    resposta = consultar(PLANILHA_REAL, "azeite")
+    assert resposta["situacao"] == "encontrado"
+    assert resposta["itens"][0]["custo_unitario"] == "R$ 0,06198 por ml"
+    assert "custo" not in resposta
+
+
+def test_quantidade_maior_que_o_estoque_e_avisada():
+    resposta = consultar(PLANILHA_REAL, "frango", 3, "kg")
+    assert resposta["custo"] == "R$ 42,00"
+    assert resposta["em_estoque"] == "2000 g"
+    assert "maior que o estoque" in resposta["aviso"]
+
+
+@pytest.mark.parametrize(
+    ("argumentos", "trecho"),
+    [
+        (("frango", 200, None), "unidade"),  # quantidade sem unidade
+        (("frango", None, "g"), "quantidade"),  # unidade sem quantidade
+        ((None, 200, "g"), "ingrediente"),  # quantidade sem ingrediente
+        (("frango", 0, "g"), "maior que zero"),
+        (("frango", "muito", "g"), "número"),
+        (("couve", 1, "maço"), "maço"),
+    ],
+)
+def test_pedido_mal_formado_vira_erro_com_o_motivo(argumentos, trecho):
+    resposta = consultar(PLANILHA_REAL, *argumentos)
+    assert resposta["situacao"] == "erro_no_pedido"
+    assert trecho in resposta["motivo"]
+    assert "custo" not in resposta
+
+
+def test_planilha_com_defeito_vira_erro_e_nao_resposta_vazia(criar_planilha):
+    caminho = criar_planilha(estoque=[("Arroz", 5, "kg"), ("Quiabo", 1, "kg")], precos=[("Arroz", 5, "kg", 24.9)])
+    resposta = consultar(caminho, "arroz", 100, "g")
+    assert resposta["situacao"] == "erro_na_planilha"
+    assert "Quiabo" in resposta["motivo"]
+
+
+def test_planilha_que_nao_existe_vira_erro(tmp_path):
+    resposta = consultar(tmp_path / "nao_existe.xlsx")
+    assert resposta["situacao"] == "erro_na_planilha"
+
+
+def test_nenhum_numero_cru_na_resposta():
+    # Tudo que é valor sai como texto pronto. O modelo não recebe número para fazer conta.
+    def tem_numero(valor):
+        if isinstance(valor, bool):
+            return False
+        if isinstance(valor, (int, float)):
+            return True
+        if isinstance(valor, dict):
+            return any(tem_numero(v) for v in valor.values())
+        if isinstance(valor, list):
+            return any(tem_numero(v) for v in valor)
+        return False
+
+    for resposta in (consultar(PLANILHA_REAL), consultar(PLANILHA_REAL, "frango", 200, "g")):
+        assert not tem_numero(resposta)

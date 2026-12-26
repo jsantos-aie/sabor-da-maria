@@ -28,3 +28,10 @@ def numero(valor: Decimal, casas: int = 6) -> str:
     if "." in texto:
         texto = texto.rstrip("0").rstrip(".")
     return texto.replace(".", ",")
+
+
+def em_reais_exato(valor: Decimal, casas: int = 6) -> str:
+    """Escreve um custo unitário sem esconder frações de centavo: R$ 0,014. Nunca menos de 2 casas."""
+    texto = numero(valor, casas)
+    inteiro, _, fracao = texto.partition(",")
+    return f"R$ {inteiro},{fracao.ljust(2, '0')}"

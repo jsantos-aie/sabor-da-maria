@@ -41,3 +41,19 @@ def test_centavos_recusa_float():
 )
 def test_em_reais_escreve_como_ela_le(valor, esperado):
     assert em_reais(Decimal(valor)) == esperado
+
+
+@pytest.mark.parametrize(
+    ("valor", "esperado"),
+    [
+        ("0.014", "R$ 0,014"),
+        ("0.06198", "R$ 0,06198"),
+        ("0.8", "R$ 0,80"),
+        ("79.9", "R$ 79,90"),
+        ("0.3333333333", "R$ 0,333333"),
+    ],
+)
+def test_custo_unitario_mostra_as_casas_que_tem(valor, esperado):
+    from sabor.dinheiro import em_reais_exato
+
+    assert em_reais_exato(Decimal(valor)) == esperado
