@@ -3,7 +3,7 @@
 É o único lugar que arredonda. As contas correm com o valor exato e só a saída passa por aqui.
 """
 
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 
 _CENTAVO = Decimal("0.01")
 
@@ -13,6 +13,13 @@ def centavos(valor: Decimal) -> Decimal:
     if not isinstance(valor, Decimal):
         raise TypeError(f"dinheiro precisa ser Decimal, e veio {type(valor).__name__}")
     return valor.quantize(_CENTAVO, rounding=ROUND_HALF_UP)
+
+
+def centavos_para_cima(valor: Decimal) -> Decimal:
+    """Arredonda para centavos sempre para cima (R9: preço mínimo nunca abaixo do custo)."""
+    if not isinstance(valor, Decimal):
+        raise TypeError(f"dinheiro precisa ser Decimal, e veio {type(valor).__name__}")
+    return valor.quantize(_CENTAVO, rounding=ROUND_CEILING)
 
 
 def em_reais(valor: Decimal) -> str:

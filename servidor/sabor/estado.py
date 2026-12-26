@@ -1,4 +1,4 @@
-"""Estado persistente no SQLite (ADR-0004): respostas da Dona Maria e pesos de itens por unidade.
+"""Estado persistente no SQLite (ADR-0004): respostas, pesos, estoque extra, reservas, compras e pratos.
 
 "Ninguém perguntou" (linha ausente) é diferente de "não tem" (status = 'nao').
 Valores decimais são gravados como TEXT, nunca REAL/float (ADR-0005).
@@ -6,14 +6,17 @@ Valores decimais são gravados como TEXT, nunca REAL/float (ADR-0005).
 
 import sqlite3
 import unicodedata
-from contextlib import closing
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal
 from enum import StrEnum
 from pathlib import Path
+from typing import Iterator
 
 from sabor.unidades import para_decimal
+
+ORCAMENTO_INICIAL = Decimal("80.00")
 
 
 class Categoria(StrEnum):
@@ -46,6 +49,56 @@ class PesoUnidade:
     atualizado_em: str
 
 
+@dataclass(frozen=True)
+class EstoqueExtra:
+    ingrediente: str
+    base: str
+    quantidade: Decimal
+    custo_unitario: Decimal
+    origem: str
+    atualizado_em: str
+
+
+@dataclass(frozen=True)
+class PratoAceito:
+    id: int
+    chave: str
+    nome: str
+    status: str
+    porcoes_receita: Decimal
+    porcoes_delivery: Decimal | None
+    porcoes_efetivas: Decimal
+    custo_total_exato: Decimal
+    custo_compras: Decimal
+    preco_definido: Decimal | None
+    aceito_em: str
+    atualizado_em: str
+
+
+@dataclass(frozen=True)
+class ReservaEstoque:
+    id: int
+    prato_id: int
+    origem: str
+    ingrediente: str
+    base: str
+    quantidade: Decimal
+
+
+@dataclass(frozen=True)
+class CompraPrato:
+    id: int
+    prato_id: int
+    ingrediente: str
+    base: str
+    quantidade_pacote: Decimal
+    quantidade_usada: Decimal
+    sobra: Decimal
+    preco_pacote: Decimal
+    custo_unitario: Decimal
+    efetivada: bool
+
+
 _DDL = """
 CREATE TABLE IF NOT EXISTS respostas (
     chave TEXT PRIMARY KEY,
@@ -61,6 +114,51 @@ CREATE TABLE IF NOT EXISTS pesos_unidade (
     frase_original TEXT NOT NULL,
     atualizado_em TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS estoque_extra (
+    ingrediente TEXT NOT NULL,
+    base TEXT NOT NULL CHECK (base IN ('g', 'ml', 'un')),
+    quantidade TEXT NOT NULL,
+    custo_unitario TEXT NOT NULL,
+    origem TEXT NOT NULL,
+    atualizado_em TEXT NOT NULL,
+    PRIMARY KEY (ingrediente, base)
+);
+CREATE TABLE IF NOT EXISTS pratos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    chave TEXT NOT NULL,
+    nome TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('aceito', 'desfeito')),
+    porcoes_receita TEXT NOT NULL,
+    porcoes_delivery TEXT,
+    porcoes_efetivas TEXT NOT NULL,
+    custo_total_exato TEXT NOT NULL,
+    custo_compras TEXT NOT NULL,
+    preco_definido TEXT,
+    aceito_em TEXT NOT NULL,
+    atualizado_em TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_pratos_aceitos_chave
+    ON pratos(chave) WHERE status = 'aceito';
+CREATE TABLE IF NOT EXISTS reservas_estoque (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    prato_id INTEGER NOT NULL REFERENCES pratos(id) ON DELETE CASCADE,
+    origem TEXT NOT NULL CHECK (origem IN ('despensa', 'extra')),
+    ingrediente TEXT NOT NULL,
+    base TEXT NOT NULL CHECK (base IN ('g', 'ml', 'un')),
+    quantidade TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS compras_prato (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    prato_id INTEGER NOT NULL REFERENCES pratos(id) ON DELETE CASCADE,
+    ingrediente TEXT NOT NULL,
+    base TEXT NOT NULL CHECK (base IN ('g', 'ml', 'un')),
+    quantidade_pacote TEXT NOT NULL,
+    quantidade_usada TEXT NOT NULL,
+    sobra TEXT NOT NULL,
+    preco_pacote TEXT NOT NULL,
+    custo_unitario TEXT NOT NULL,
+    efetivada INTEGER NOT NULL DEFAULT 0 CHECK (efetivada IN (0, 1))
+);
 """
 
 
@@ -69,14 +167,30 @@ def normalizar_chave(texto: str) -> str:
     limpo = " ".join(str(texto).split()).lower()
     if not limpo:
         raise ValueError("O item não pode ficar vazio.")
-    sem_acento = "".join(
+    return "".join(
         letra for letra in unicodedata.normalize("NFKD", limpo) if not unicodedata.combining(letra)
     )
-    return sem_acento
 
 
 def _agora_utc() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _row_para_prato(linha: sqlite3.Row) -> PratoAceito:
+    return PratoAceito(
+        id=linha["id"],
+        chave=linha["chave"],
+        nome=linha["nome"],
+        status=linha["status"],
+        porcoes_receita=para_decimal(linha["porcoes_receita"]),
+        porcoes_delivery=None if linha["porcoes_delivery"] is None else para_decimal(linha["porcoes_delivery"]),
+        porcoes_efetivas=para_decimal(linha["porcoes_efetivas"]),
+        custo_total_exato=para_decimal(linha["custo_total_exato"]),
+        custo_compras=para_decimal(linha["custo_compras"]),
+        preco_definido=None if linha["preco_definido"] is None else para_decimal(linha["preco_definido"]),
+        aceito_em=linha["aceito_em"],
+        atualizado_em=linha["atualizado_em"],
+    )
 
 
 class Estado:
@@ -95,6 +209,26 @@ class Estado:
         con.execute("PRAGMA journal_mode=WAL")
         con.execute("PRAGMA foreign_keys=ON")
         return con
+
+    @contextmanager
+    def transacao(self) -> Iterator[sqlite3.Connection]:
+        """Abre transação exclusiva (BEGIN IMMEDIATE) garantindo atomicidade em aceite/desfazer."""
+        con = sqlite3.connect(self.caminho, isolation_level=None)
+        con.row_factory = sqlite3.Row
+        con.execute("PRAGMA journal_mode=WAL")
+        con.execute("PRAGMA foreign_keys=ON")
+        con.execute("BEGIN IMMEDIATE")
+        try:
+            yield con
+            con.execute("COMMIT")
+        except BaseException:
+            if con.in_transaction:
+                con.execute("ROLLBACK")
+            raise
+        finally:
+            con.close()
+
+    # --- Respostas da cozinha ----------------------------------------------------------------
 
     def registrar_resposta(
         self,
@@ -178,6 +312,8 @@ class Estado:
             for linha in linhas
         )
 
+    # --- Pesos de unidade --------------------------------------------------------------------
+
     def registrar_peso_unidade(
         self,
         ingrediente: str,
@@ -245,3 +381,248 @@ class Estado:
             )
             for linha in linhas
         }
+
+    # --- Cardápio, reservas, estoque extra e saldo (Etapa 4) ---------------------------------
+
+    def _ler_reservas_ativas_despensa(self, con: sqlite3.Connection) -> dict[str, Decimal]:
+        linhas = con.execute(
+            """
+            SELECT r.ingrediente, r.quantidade
+            FROM reservas_estoque r
+            JOIN pratos p ON p.id = r.prato_id
+            WHERE p.status = 'aceito' AND r.origem = 'despensa'
+            """
+        ).fetchall()
+        totais: dict[str, Decimal] = {}
+        for linha in linhas:
+            nome = linha["ingrediente"]
+            totais[nome] = totais.get(nome, Decimal("0")) + para_decimal(linha["quantidade"])
+        return totais
+
+    def reservas_ativas_despensa(self, con: sqlite3.Connection | None = None) -> dict[str, Decimal]:
+        if con is not None:
+            return self._ler_reservas_ativas_despensa(con)
+        with closing(self._conectar()) as nova_con:
+            return self._ler_reservas_ativas_despensa(nova_con)
+
+    def _ler_estoque_extra_disponivel(self, con: sqlite3.Connection) -> dict[tuple[str, str], EstoqueExtra]:
+        extras = con.execute(
+            "SELECT ingrediente, base, quantidade, custo_unitario, origem, atualizado_em "
+            "FROM estoque_extra ORDER BY ingrediente, base"
+        ).fetchall()
+        reservados = con.execute(
+            """
+            SELECT r.ingrediente, r.base, r.quantidade
+            FROM reservas_estoque r
+            JOIN pratos p ON p.id = r.prato_id
+            WHERE p.status = 'aceito' AND r.origem = 'extra'
+            """
+        ).fetchall()
+        res_map: dict[tuple[str, str], Decimal] = {}
+        for linha in reservados:
+            chave = (normalizar_chave(linha["ingrediente"]), linha["base"])
+            res_map[chave] = res_map.get(chave, Decimal("0")) + para_decimal(linha["quantidade"])
+
+        disponiveis: dict[tuple[str, str], EstoqueExtra] = {}
+        for linha in extras:
+            chave = (normalizar_chave(linha["ingrediente"]), linha["base"])
+            qtd = para_decimal(linha["quantidade"]) - res_map.get(chave, Decimal("0"))
+            if qtd > 0:
+                disponiveis[chave] = EstoqueExtra(
+                    ingrediente=linha["ingrediente"],
+                    base=linha["base"],
+                    quantidade=qtd,
+                    custo_unitario=para_decimal(linha["custo_unitario"]),
+                    origem=linha["origem"],
+                    atualizado_em=linha["atualizado_em"],
+                )
+        return disponiveis
+
+    def estoque_extra_disponivel(
+        self,
+        con: sqlite3.Connection | None = None,
+    ) -> dict[tuple[str, str], EstoqueExtra]:
+        if con is not None:
+            return self._ler_estoque_extra_disponivel(con)
+        with closing(self._conectar()) as nova_con:
+            return self._ler_estoque_extra_disponivel(nova_con)
+
+    def _ler_saldo_disponivel(self, con: sqlite3.Connection) -> Decimal:
+        linhas = con.execute(
+            """
+            SELECT c.preco_pacote
+            FROM compras_prato c
+            JOIN pratos p ON p.id = c.prato_id
+            WHERE p.status = 'aceito' OR c.efetivada = 1
+            """
+        ).fetchall()
+        gasto = sum((para_decimal(linha["preco_pacote"]) for linha in linhas), Decimal("0"))
+        return ORCAMENTO_INICIAL - gasto
+
+    def saldo_disponivel(self, con: sqlite3.Connection | None = None) -> Decimal:
+        if con is not None:
+            return self._ler_saldo_disponivel(con)
+        with closing(self._conectar()) as nova_con:
+            return self._ler_saldo_disponivel(nova_con)
+
+    def buscar_prato_aceito(self, nome: str, con: sqlite3.Connection | None = None) -> PratoAceito | None:
+        if not str(nome).strip():
+            return None
+        chave = normalizar_chave(nome)
+        sql = "SELECT * FROM pratos WHERE chave = ? AND status = 'aceito'"
+        if con is not None:
+            linha = con.execute(sql, (chave,)).fetchone()
+            return None if linha is None else _row_para_prato(linha)
+        with closing(self._conectar()) as nova_con:
+            linha = nova_con.execute(sql, (chave,)).fetchone()
+            return None if linha is None else _row_para_prato(linha)
+
+    def listar_pratos_aceitos(self, con: sqlite3.Connection | None = None) -> tuple[PratoAceito, ...]:
+        sql = "SELECT * FROM pratos WHERE status = 'aceito' ORDER BY id"
+        if con is not None:
+            return tuple(_row_para_prato(linha) for linha in con.execute(sql).fetchall())
+        with closing(self._conectar()) as nova_con:
+            return tuple(_row_para_prato(linha) for linha in nova_con.execute(sql).fetchall())
+
+    def adicionar_estoque_extra(
+        self,
+        con: sqlite3.Connection,
+        ingrediente: str,
+        base: str,
+        quantidade: Decimal,
+        custo_unitario: Decimal,
+        origem: str,
+    ) -> None:
+        if quantidade <= 0:
+            return
+        agora = _agora_utc()
+        chave_norm = normalizar_chave(ingrediente)
+        atual = con.execute(
+            "SELECT ingrediente, quantidade, custo_unitario FROM estoque_extra WHERE ingrediente = ? AND base = ?",
+            (chave_norm, base),
+        ).fetchone()
+        if atual is None:
+            con.execute(
+                """
+                INSERT INTO estoque_extra (ingrediente, base, quantidade, custo_unitario, origem, atualizado_em)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (chave_norm, base, str(quantidade), str(custo_unitario), origem, agora),
+            )
+            return
+        qtd_atual = para_decimal(atual["quantidade"])
+        custo_atual = para_decimal(atual["custo_unitario"])
+        nova_qtd = qtd_atual + quantidade
+        novo_custo = (qtd_atual * custo_atual + quantidade * custo_unitario) / nova_qtd
+        con.execute(
+            """
+            UPDATE estoque_extra
+            SET quantidade = ?, custo_unitario = ?, origem = ?, atualizado_em = ?
+            WHERE ingrediente = ? AND base = ?
+            """,
+            (str(nova_qtd), str(novo_custo), origem, agora, chave_norm, base),
+        )
+
+    def remover_estoque_extra(
+        self,
+        con: sqlite3.Connection,
+        ingrediente: str,
+        base: str,
+        quantidade: Decimal,
+    ) -> None:
+        chave_norm = normalizar_chave(ingrediente)
+        atual = con.execute(
+            "SELECT quantidade FROM estoque_extra WHERE ingrediente = ? AND base = ?",
+            (chave_norm, base),
+        ).fetchone()
+        if atual is None:
+            return
+        nova_qtd = para_decimal(atual["quantidade"]) - quantidade
+        if nova_qtd <= 0:
+            con.execute(
+                "DELETE FROM estoque_extra WHERE ingrediente = ? AND base = ?",
+                (chave_norm, base),
+            )
+        else:
+            con.execute(
+                "UPDATE estoque_extra SET quantidade = ?, atualizado_em = ? WHERE ingrediente = ? AND base = ?",
+                (str(nova_qtd), _agora_utc(), chave_norm, base),
+            )
+
+    def pratos_dependentes_de_extra(
+        self,
+        con: sqlite3.Connection,
+        ingrediente: str,
+        base: str,
+        excluir_prato_id: int,
+    ) -> list[str]:
+        chave_norm = normalizar_chave(ingrediente)
+        linhas = con.execute(
+            """
+            SELECT DISTINCT p.nome
+            FROM reservas_estoque r
+            JOIN pratos p ON p.id = r.prato_id
+            WHERE p.status = 'aceito' AND r.origem = 'extra'
+              AND r.ingrediente = ? AND r.base = ? AND p.id != ?
+            ORDER BY p.nome
+            """,
+            (chave_norm, base, excluir_prato_id),
+        ).fetchall()
+        return [linha["nome"] for linha in linhas]
+
+    def definir_preco_prato(self, nome: str, preco: Decimal) -> PratoAceito | None:
+        if not isinstance(preco, Decimal):
+            raise TypeError(f"preco precisa ser Decimal, e veio {type(preco).__name__}")
+        chave = normalizar_chave(nome)
+        agora = _agora_utc()
+        with self.transacao() as con:
+            cur = con.execute(
+                "UPDATE pratos SET preco_definido = ?, atualizado_em = ? WHERE chave = ? AND status = 'aceito'",
+                (str(preco), agora, chave),
+            )
+            if cur.rowcount == 0:
+                return None
+            linha = con.execute("SELECT * FROM pratos WHERE chave = ? AND status = 'aceito'", (chave,)).fetchone()
+            return _row_para_prato(linha)
+
+    def reservas_do_prato(self, con: sqlite3.Connection, prato_id: int) -> tuple[ReservaEstoque, ...]:
+        linhas = con.execute(
+            "SELECT id, prato_id, origem, ingrediente, base, quantidade FROM reservas_estoque WHERE prato_id = ?",
+            (prato_id,),
+        ).fetchall()
+        return tuple(
+            ReservaEstoque(
+                id=linha["id"],
+                prato_id=linha["prato_id"],
+                origem=linha["origem"],
+                ingrediente=linha["ingrediente"],
+                base=linha["base"],
+                quantidade=para_decimal(linha["quantidade"]),
+            )
+            for linha in linhas
+        )
+
+    def compras_do_prato(self, con: sqlite3.Connection, prato_id: int) -> tuple[CompraPrato, ...]:
+        linhas = con.execute(
+            """
+            SELECT id, prato_id, ingrediente, base, quantidade_pacote, quantidade_usada,
+                   sobra, preco_pacote, custo_unitario, efetivada
+            FROM compras_prato WHERE prato_id = ?
+            """,
+            (prato_id,),
+        ).fetchall()
+        return tuple(
+            CompraPrato(
+                id=linha["id"],
+                prato_id=linha["prato_id"],
+                ingrediente=linha["ingrediente"],
+                base=linha["base"],
+                quantidade_pacote=para_decimal(linha["quantidade_pacote"]),
+                quantidade_usada=para_decimal(linha["quantidade_usada"]),
+                sobra=para_decimal(linha["sobra"]),
+                preco_pacote=para_decimal(linha["preco_pacote"]),
+                custo_unitario=para_decimal(linha["custo_unitario"]),
+                efetivada=bool(linha["efetivada"]),
+            )
+            for linha in linhas
+        )

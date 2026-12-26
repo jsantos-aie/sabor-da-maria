@@ -1,0 +1,37 @@
+# ADR-0009: Aceite transacional, sobras de pacotes e trava de preço abaixo do mínimo
+
+- **Status:** Aceita
+- **Data:** 2026-12-26
+- **Origem:** PRD R5–R10 e etapa 4
+
+## Contexto
+
+Na etapa 4 entram o aceite de pratos, a reserva do estoque, o orçamento compartilhado de R$ 80,00, o desfazer e os preços de venda. Quatro escolhas envolvem trade-offs reais:
+
+1. Quando falta ingrediente, o orçamento desconta o **pacote inteiro** (R6), mas o CMV usa apenas a **fração usada**. A sobra do pacote precisa poder ser reaproveitada sem cobrar de novo.
+2. Ao desfazer um prato que ela **já comprou**, o dinheiro não volta e o pacote inteiro precisa permanecer disponível sem alterar a planilha original ([ADR-0004](0004-estado-no-sqlite-e-planilha-somente-leitura.md)).
+3. Se outro prato já reservou parte da sobra de um pacote comprado pelo Prato A, desfazer o Prato A com `ja_comprou=false` deixaria o banco inconsistente.
+4. No `definir_preco`, a Dona Maria pode pedir um preço promocional abaixo do mínimo (R9).
+
+## Decisão
+
+- **Transações `BEGIN IMMEDIATE`:** `aceitar_prato` reconfere exigências e estoque via `analisar_receita`, verifica o saldo global (R8) e grava prato, reservas, compras e sobras de uma só vez. Um índice único parcial (`status = 'aceito'`) impede aceitar o mesmo prato duas vezes.
+- **Tabela `estoque_extra`:** guarda sobras de pacotes comprados (e pacotes inteiros quando `desfazer_prato(..., ja_comprou=True)`), com custo unitário médio ponderado em `Decimal`. A planilha `.xlsx` continua intacta.
+- **Desfazer seguro:** `desfazer_prato` recebe `ja_comprou` (`bool`). Com `ja_comprou=False`, verifica se alguma sobra já está reservada por outro prato aceito e, se estiver, recusa (`impedido_por_dependencia`) em vez de corromper o saldo. Com `ja_comprou=True`, marca `compras_prato.efetivada = 1` (mantendo o débito no saldo) e transfere a quantidade usada de volta para `estoque_extra`.
+- **Preços e trava de prejuízo:** `calcular_precos` devolve o mínimo (`CMV ÷ 0,90`, `ROUND_CEILING`, sem lucro) mais os 3 cenários do PRD (20%, 30% e 40%). `definir_preco` recusa preços abaixo do mínimo por padrão (`preco_abaixo_do_minimo`), exigindo `confirmar_prejuizo=True` para persistir.
+
+## O que custa
+
+- O esquema do SQLite cresce para 6 tabelas e o servidor MCP passa de 4 para 8 ferramentas.
+- Se a Dona Maria quiser comprar algo que falta sem saber o tamanho/preço do pacote, o aceite espera essa informação (ainda não há estimativa pela web até a etapa 5).
+- Quando dois pratos compartilham a sobra de uma compra, ela precisa desfazer o dependente antes de desfazer o original (com `ja_comprou=False`).
+
+## Mudaria quando
+
+A etapa 5 passar a estimar preços pela web (sempre rotulados como estimativa) ou a Dona Maria preferir proibir preços abaixo do mínimo sem exceção.
+
+## Alternativas descartadas
+
+- **Descartar sobras de pacotes:** cobraria pacotes duplicados de pratos seguintes dentro do saldo de R$ 80,00.
+- **Ferramenta separada `marcar_compra_feita`:** adicionaria mais uma ferramenta e mais um passo manual antes de desfazer.
+- **Permitir preço abaixo do mínimo sem confirmação:** risco de vender no prejuízo por engano.

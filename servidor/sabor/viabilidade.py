@@ -5,7 +5,7 @@ Regras do PRD que moram aqui:
   R3: um prato só é viável com todas as exigências da receita respondidas.
   R4: "ninguém perguntou" é diferente de "não tem"; os dois impedem o aceite.
 
-`analisar_receita` devolve dataclasses com `Decimal` exatos (para reuso na Etapa 4).
+`analisar_receita` devolve dataclasses com `Decimal` exatos (reusado pelo aceite na Etapa 4).
 As funções públicas de resposta devolvem apenas texto pronto — zero números crus (int/float).
 """
 
@@ -16,7 +16,7 @@ from typing import Any
 
 from sabor.despensa import ErroPlanilha, Item, Situacao, carregar
 from sabor.dinheiro import numero
-from sabor.estado import Estado, PesoUnidade, Resposta, StatusResposta, normalizar_chave
+from sabor.estado import Estado, EstoqueExtra, PesoUnidade, Resposta, StatusResposta, normalizar_chave
 from sabor.unidades import GRAMA, MILILITRO, UNIDADE, ErroUnidade, interpretar_unidade, para_decimal
 
 
@@ -34,6 +34,16 @@ class ItemNaDespensa:
     usar_da_despensa: Decimal
     usar_na_base_item: Decimal
     peso_salvo: PesoUnidade | None = None
+
+
+@dataclass(frozen=True)
+class ItemNoExtra:
+    ingrediente: str
+    base: str
+    precisa: Decimal
+    em_estoque: Decimal
+    usar_do_extra: Decimal
+    custo_unitario: Decimal
 
 
 @dataclass(frozen=True)
@@ -59,6 +69,7 @@ class AnaliseReceita:
     exigencias_atendidas: tuple[Resposta, ...]
     pendencias_ingredientes: tuple[dict[str, Any], ...]
     na_despensa: tuple[ItemNaDespensa, ...]
+    no_extra: tuple[ItemNoExtra, ...]
     falta_comprar: tuple[ItemFaltante, ...]
     pesos_usados: tuple[PesoUnidade, ...]
 
@@ -196,10 +207,11 @@ def analisar_receita(
     porcoes_delivery: object = None,
     ressalvas_confirmadas: list[str] | None = None,
     reservas_por_item: dict[str, Decimal] | None = None,
+    extras_disponiveis: dict[tuple[str, str], EstoqueExtra] | None = None,
 ) -> AnaliseReceita:
     """Analisa uma receita em domínio puro, devolvendo `Decimal` exatos e status estruturado.
 
-    `reservas_por_item` desconta quantidades já reservadas por outros pratos (na base de cada item).
+    Por padrão lê as reservas ativas e o estoque extra (sobras de pacotes comprados) do SQLite.
     """
     prato = (nome_prato or "").strip()
     if not prato:
@@ -240,7 +252,8 @@ def analisar_receita(
 
     despensa = carregar(planilha)
     estado = Estado(banco)
-    reservas = reservas_por_item or {}
+    reservas = estado.reservas_ativas_despensa() if reservas_por_item is None else reservas_por_item
+    extras = estado.estoque_extra_disponivel() if extras_disponiveis is None else extras_disponiveis
     confirmadas_set = {
         normalizar_chave(str(item))
         for item in (ressalvas_confirmadas or [])
@@ -368,15 +381,40 @@ def analisar_receita(
             pesos_usados[item.nome] = peso_salvo
 
     na_despensa: list[ItemNaDespensa] = []
-    falta_comprar: list[ItemFaltante] = [
-        ItemFaltante(
-            ingrediente=dados["ingrediente"],
-            base=dados["base"],
-            quantidade=dados["quantidade"],
-            motivo="Não está na despensa.",
-        )
-        for dados in ausentes_agrupados.values()
-    ]
+    no_extra: list[ItemNoExtra] = []
+    falta_comprar: list[ItemFaltante] = []
+
+    for (chave_aus, base_aus), dados in ausentes_agrupados.items():
+        necessario_aus: Decimal = dados["quantidade"]
+        extra = extras.get((chave_aus, base_aus))
+        usar_extra = Decimal("0")
+        if extra is not None and extra.quantidade > 0:
+            usar_extra = min(necessario_aus, extra.quantidade)
+            no_extra.append(
+                ItemNoExtra(
+                    ingrediente=dados["ingrediente"],
+                    base=base_aus,
+                    precisa=necessario_aus,
+                    em_estoque=extra.quantidade,
+                    usar_do_extra=usar_extra,
+                    custo_unitario=extra.custo_unitario,
+                )
+            )
+        restante = necessario_aus - usar_extra
+        if restante > 0:
+            motivo = (
+                "Tem sobra de compra anterior, mas não o suficiente."
+                if usar_extra > 0
+                else "Não está na despensa."
+            )
+            falta_comprar.append(
+                ItemFaltante(
+                    ingrediente=dados["ingrediente"],
+                    base=base_aus,
+                    quantidade=restante,
+                    motivo=motivo,
+                )
+            )
 
     for nome_item, grupo in agrupados.items():
         item = grupo["item"]
@@ -385,12 +423,12 @@ def analisar_receita(
         necessario: Decimal = grupo["necessario"]
         peso_s = pesos_usados.get(nome_item)
 
-        if estoque_comp > 0:
-            usar_da_despensa = min(necessario, estoque_comp)
+        usar_despensa = min(necessario, estoque_comp) if estoque_comp > 0 else Decimal("0")
+        if usar_despensa > 0:
             if item.base == UNIDADE and base_comp == GRAMA and peso_s is not None:
-                usar_na_base_item = usar_da_despensa / peso_s.peso_g
+                usar_na_base_item = usar_despensa / peso_s.peso_g
             else:
-                usar_na_base_item = usar_da_despensa
+                usar_na_base_item = usar_despensa
             na_despensa.append(
                 ItemNaDespensa(
                     ingrediente=nome_item,
@@ -398,23 +436,41 @@ def analisar_receita(
                     base_comparacao=base_comp,
                     precisa=necessario,
                     em_estoque=estoque_comp,
-                    usar_da_despensa=usar_da_despensa,
+                    usar_da_despensa=usar_despensa,
                     usar_na_base_item=usar_na_base_item,
                     peso_salvo=peso_s,
                 )
             )
 
-        if estoque_comp < necessario:
+        restante = necessario - usar_despensa
+        if restante > 0:
+            extra = extras.get((normalizar_chave(nome_item), base_comp))
+            usar_extra = Decimal("0")
+            if extra is not None and extra.quantidade > 0:
+                usar_extra = min(restante, extra.quantidade)
+                no_extra.append(
+                    ItemNoExtra(
+                        ingrediente=nome_item,
+                        base=base_comp,
+                        precisa=restante,
+                        em_estoque=extra.quantidade,
+                        usar_do_extra=usar_extra,
+                        custo_unitario=extra.custo_unitario,
+                    )
+                )
+                restante -= usar_extra
+
+        if restante > 0:
             motivo = (
                 "Tem na despensa, mas não o suficiente para a receita."
-                if estoque_comp > 0
-                else "Estoque zerado na despensa."
+                if (usar_despensa > 0 or usar_extra > 0)
+                else "Estoque disponível zerado na despensa."
             )
             falta_comprar.append(
                 ItemFaltante(
                     ingrediente=nome_item,
                     base=base_comp,
-                    quantidade=necessario - estoque_comp,
+                    quantidade=restante,
                     motivo=motivo,
                     item_despensa=item,
                 )
@@ -443,6 +499,7 @@ def analisar_receita(
         exigencias_atendidas=tuple(exigencias_atendidas),
         pendencias_ingredientes=tuple(pendencias_ingredientes),
         na_despensa=tuple(na_despensa),
+        no_extra=tuple(no_extra),
         falta_comprar=tuple(falta_comprar),
         pesos_usados=tuple(pesos_usados.values()),
     )
@@ -462,6 +519,14 @@ def _formatar_analise(analise: AnaliseReceita) -> dict[str, Any]:
                 f"({entry.peso_salvo.frase_original})."
             )
         tem_na_despensa.append(info)
+    for extra in analise.no_extra:
+        tem_na_despensa.append(
+            {
+                "ingrediente": extra.ingrediente,
+                "precisa": _quantidade(extra.precisa, extra.base),
+                "em_estoque": f"{_quantidade(extra.em_estoque, extra.base)} (sobra de compra anterior)",
+            }
+        )
 
     falta_comprar = [
         {

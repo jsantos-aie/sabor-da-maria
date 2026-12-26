@@ -27,13 +27,21 @@ def _origem(item: Item) -> str:
     return f"{em_reais(item.preco_total)} pagos por {_quantidade(item.comprado, item.base)}"
 
 
-def _descrever(item: Item, peso_salvo: PesoUnidade | None = None) -> dict[str, str]:
+def _descrever(
+    item: Item,
+    peso_salvo: PesoUnidade | None = None,
+    reservado: Decimal = Decimal("0"),
+) -> dict[str, str]:
     descricao = {
         "ingrediente": item.nome,
         "em_estoque": _quantidade(item.estoque, item.base),
         "custo_unitario": f"{em_reais_exato(item.custo_unitario)} por {item.base}",
         "custo_unitario_vem_de": _origem(item),
     }
+    if reservado > 0:
+        disponivel = max(Decimal("0"), item.estoque - reservado)
+        descricao["reservado"] = _quantidade(reservado, item.base)
+        descricao["disponivel"] = _quantidade(disponivel, item.base)
     if item.base == UNIDADE:
         if peso_salvo is not None:
             descricao["observacao"] = (
@@ -118,6 +126,7 @@ def _so_o_item(
     despensa: Despensa,
     ingrediente: str,
     pesos_salvos: dict[str, PesoUnidade],
+    reservas: dict[str, Decimal],
 ) -> dict[str, Any]:
     achados = despensa.procurar(ingrediente)
     if not achados:
@@ -132,10 +141,13 @@ def _so_o_item(
             "motivo": f"{ingrediente!r} pode ser mais de um item da despensa.",
             "candidatos": nomes,
             "falta_perguntar": f"qual destes ela quer dizer: {', '.join(nomes)}",
-            "itens": [_descrever(item, pesos_salvos.get(item.nome)) for item in achados],
+            "itens": [_descrever(item, pesos_salvos.get(item.nome), reservas.get(item.nome, Decimal("0"))) for item in achados],
         }
     item = achados[0]
-    return {"situacao": "encontrado", "itens": [_descrever(item, pesos_salvos.get(item.nome))]}
+    return {
+        "situacao": "encontrado",
+        "itens": [_descrever(item, pesos_salvos.get(item.nome), reservas.get(item.nome, Decimal("0")))],
+    }
 
 
 def consultar(
@@ -169,16 +181,41 @@ def consultar(
     except OSError as erro:
         return {"situacao": "erro_na_planilha", "motivo": f"Não consegui abrir a planilha: {erro}"}
 
-    pesos_salvos = Estado(banco).listar_pesos_unidade() if banco is not None else {}
+    if banco is not None:
+        estado = Estado(banco)
+        pesos_salvos = estado.listar_pesos_unidade()
+        reservas = estado.reservas_ativas_despensa()
+        extras = estado.estoque_extra_disponivel()
+        saldo = estado.saldo_disponivel()
+    else:
+        pesos_salvos = {}
+        reservas = {}
+        extras = {}
+        saldo = None
 
     if ingrediente is None:
-        return {
+        resposta_lista: dict[str, Any] = {
             "situacao": "lista",
             "aviso": _AVISO_LISTA,
-            "itens": [_descrever(item, pesos_salvos.get(item.nome)) for item in despensa.itens],
+            "itens": [
+                _descrever(item, pesos_salvos.get(item.nome), reservas.get(item.nome, Decimal("0")))
+                for item in despensa.itens
+            ],
         }
+        if saldo is not None:
+            resposta_lista["saldo_disponivel"] = em_reais(saldo)
+        if extras:
+            resposta_lista["estoque_extra"] = [
+                {
+                    "ingrediente": extra.ingrediente,
+                    "disponivel": _quantidade(extra.quantidade, extra.base),
+                    "custo_unitario": f"{em_reais_exato(extra.custo_unitario)} por {extra.base}",
+                }
+                for extra in extras.values()
+            ]
+        return resposta_lista
     if quantidade is None:
-        return _so_o_item(despensa, ingrediente, pesos_salvos)
+        return _so_o_item(despensa, ingrediente, pesos_salvos, reservas)
 
     frase_peso: str | None = None
     try:

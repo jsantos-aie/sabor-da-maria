@@ -199,10 +199,10 @@ Não guarda nada entre conversas, não avalia receita e não calcula CMV. A plan
 
 **Pronto quando:**
 
-- [ ] Dois pratos não usam o mesmo frango.
-- [ ] Uma compra acima do saldo é recusada, mostrando quanto falta.
-- [ ] Desfazer deixa estoque e saldo iguais a antes.
-- [ ] Todo valor dito na conversa veio de uma ferramenta.
+- [x] Dois pratos não usam o mesmo frango.
+- [x] Uma compra acima do saldo é recusada, mostrando quanto falta.
+- [x] Desfazer deixa estoque e saldo iguais a antes.
+- [x] Todo valor dito na conversa veio de uma ferramenta.
 
 ## Etapa 5: busca de receitas
 

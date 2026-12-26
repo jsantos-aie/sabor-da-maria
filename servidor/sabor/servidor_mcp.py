@@ -10,6 +10,12 @@ from typing import Annotated, Any
 from mcp.server.mcpserver import MCPServer
 from pydantic import BaseModel, Field
 
+from sabor.cardapio import (
+    aceitar_prato as _aceitar_prato,
+    calcular_precos as _calcular_precos,
+    definir_preco as _definir_preco,
+    desfazer_prato as _desfazer_prato,
+)
 from sabor.consulta import consultar
 from sabor.viabilidade import (
     avaliar_receita as _avaliar_receita,
@@ -24,8 +30,8 @@ BANCO_PADRAO = RAIZ_PROJETO / "local" / "sabor.db"
 servidor = MCPServer(
     "sabor-da-maria",
     instructions=(
-        "Ferramentas da consultora da Dona Maria. Todo valor em reais e toda decisão sobre "
-        "viabilidade de receita precisam vir daqui. Nunca calcule, estime ou aprove um prato por conta própria."
+        "Ferramentas da consultora da Dona Maria. Todo valor em reais, decisão de viabilidade, "
+        "aceite, reserva e preço precisam vir daqui. Nunca calcule, estime ou aprove por conta própria."
     ),
 )
 
@@ -48,6 +54,15 @@ class IngredienteReceita(BaseModel):
     unidade: str = Field(description='Unidade da quantidade: "g", "kg", "ml", "L" ou "un".')
 
 
+class CompraIngrediente(BaseModel):
+    """Pacote inteiro a comprar para cobrir um ingrediente que falta."""
+
+    ingrediente: str = Field(description='Nome do ingrediente faltante. Exemplo: "creme de leite".')
+    quantidade_pacote: float = Field(description="Tamanho do pacote inteiro que ela vai comprar. Exemplo: 500.")
+    unidade: str = Field(description='Unidade do pacote: "g", "kg", "ml", "L" ou "un".')
+    preco_pacote: float = Field(description="Preço total pago pelo pacote inteiro, em reais. Exemplo: 10.0.")
+
+
 @servidor.tool()
 def consultar_despensa(
     ingrediente: Annotated[
@@ -63,23 +78,12 @@ def consultar_despensa(
         Field(description='Unidade da quantidade: "g", "kg", "ml", "L" ou "un". Vazio se não há quantidade.'),
     ] = "",
 ) -> dict[str, Any]:
-    """Consulta a despensa da Dona Maria: o que ela tem, quanto pagou e quanto custa uma quantidade.
+    """Consulta a despensa da Dona Maria: estoque, reservas, saldo disponível e custo de uma quantidade.
 
     Três formas de usar:
-    - Sem argumentos: lista todos os itens, com estoque e custo unitário.
+    - Sem argumentos: lista todos os itens, reservas, estoque extra e saldo disponível.
     - Só `ingrediente`: mostra esse item.
     - `ingrediente`, `quantidade` e `unidade`: calcula quanto custa essa quantidade.
-
-    Se um item comprado por unidade ainda não tiver peso salvo, a resposta volta com
-    `situacao: "sem_custo_nessa_unidade"`. Pergunte o peso a ela, salve com `registrar_peso_unidade`
-    e depois chame `consultar_despensa` de novo.
-
-    Leia o campo `situacao` da resposta:
-    - "calculado": o valor está em `custo` e a conta em `conta`. Repita esses textos; não refaça a conta.
-    - "sem_custo_nessa_unidade": não há valor. Pergunte a ela o que está em `falta_perguntar`. Não estime.
-    - "ambiguo": pergunte qual dos `candidatos` ela quer dizer.
-    - "nao_encontrado": o item não está na despensa. Não é custo zero.
-    - "erro_no_pedido" ou "erro_na_planilha": explique o `motivo`.
     """
     return consultar(
         caminho_da_planilha(),
@@ -109,11 +113,7 @@ def registrar_peso_unidade(
         Field(description='Frase exata da Dona Maria. Exemplo: "A embalagem tem 1 kg."'),
     ],
 ) -> dict[str, Any]:
-    """Salva no banco o peso de uma unidade informado pela própria Dona Maria.
-
-    Use apenas depois que ela disser o peso. Nunca estime nem invente um peso.
-    Passe o número e a unidade exatamente como ela disse ("1" e "kg", não converta de cabeça).
-    """
+    """Salva no banco o peso de uma unidade informado pela própria Dona Maria."""
     return _registrar_peso_de_unidade(
         caminho_da_planilha(),
         caminho_do_banco(),
@@ -132,25 +132,18 @@ def registrar_resposta(
     ],
     item: Annotated[
         str,
-        Field(description='Nome curto da exigência. Exemplos: "forno", "liquidificador", "espaço na geladeira".'),
+        Field(description='Nome curto da exigência. Exemplos: "forno", "liquidificador", "gás".'),
     ],
     status: Annotated[
         str,
-        Field(
-            description='"sim" se ela tem/domina sem problema; "nao" se não tem/não faz; '
-            '"com_ressalva" se tem, mas com limitação (ex.: "tenho forno, mas às vezes apaga").'
-        ),
+        Field(description='"sim", "nao" ou "com_ressalva" (se tem, mas com limitação).'),
     ],
     frase_original: Annotated[
         str,
         Field(description="Frase exata dita pela Dona Maria, para ficar registrada."),
     ],
 ) -> dict[str, Any]:
-    """Salva no banco uma resposta da Dona Maria sobre equipamento, técnica ou operação da cozinha.
-
-    Nunca registre uma resposta que ela não deu. Use "com_ressalva" sempre que houver limitação,
-    defeito ou condição ("às vezes apaga", "esquenta se bater muito", "só cabe uma forma").
-    """
+    """Salva no banco uma resposta da Dona Maria sobre equipamento, técnica ou operação da cozinha."""
     return _registrar_resposta_cozinha(
         caminho_do_banco(),
         categoria,
@@ -177,8 +170,8 @@ def avaliar_receita(
     exigencias: Annotated[
         list[str],
         Field(
-            description="Lista obrigatória de tudo que a receita exige de equipamento, técnica e operação "
-            '(exemplos: "forno", "fogão", "liquidificador", "geladeira", "tempo de geladeira"). Nunca envie vazia.'
+            description="Lista obrigatória de tudo que a receita exige de equipamento, técnica e operação. "
+            "Nunca envie vazia."
         ),
     ],
     porcoes_delivery: Annotated[
@@ -189,20 +182,11 @@ def avaliar_receita(
         tuple[str, ...],
         Field(
             description="Itens com ressalva que ela confirmou explicitamente para ESTE prato. "
-            "Só preencha depois que ela confirmar na conversa.",
+            "Só preencha depois que ela confirmar na conversa."
         ),
     ] = (),
 ) -> dict[str, Any]:
-    """Avalia se a Dona Maria consegue fazer um prato, o que tem na despensa, o que falta comprar e o que falta perguntar.
-
-    Sempre chame esta ferramenta antes de dizer se um prato é viável ou inviável.
-    Leia o campo `situacao`:
-    - "viavel": pode fazer (atenção aos `avisos`, se houver).
-    - "inviavel": não pode fazer. Explique o `motivo` com a frase original dela.
-    - "falta_informacao": ainda falta resposta. Faça a pergunta de `falta_perguntar` (uma por vez).
-    - "precisa_confirmar_ressalva": há item com ressalva. Mostre a frase original e peça confirmação explícita para este prato.
-    - "erro_no_pedido" ou "erro_na_planilha": explique o `motivo`.
-    """
+    """Avalia se a Dona Maria consegue fazer um prato, considerando reservas e estoque extra."""
     return _avaliar_receita(
         caminho_da_planilha(),
         caminho_do_banco(),
@@ -213,6 +197,105 @@ def avaliar_receita(
         porcoes_delivery or None,
         list(ressalvas_confirmadas),
     )
+
+
+@servidor.tool()
+def aceitar_prato(
+    nome_prato: Annotated[
+        str,
+        Field(description='Nome do prato a aceitar. Exemplo: "Frango ensopado".'),
+    ],
+    porcoes_receita: Annotated[
+        int,
+        Field(description="Quantas porções a receita rende. Exemplo: 4."),
+    ],
+    ingredientes: Annotated[
+        list[IngredienteReceita],
+        Field(description="Lista completa de ingredientes da receita."),
+    ],
+    exigencias: Annotated[
+        list[str],
+        Field(description="Lista obrigatória de exigências de equipamento, técnica e operação."),
+    ],
+    porcoes_delivery: Annotated[
+        int,
+        Field(description="Porções de delivery definidas por ela. Deixe 0 para usar o rendimento da receita."),
+    ] = 0,
+    ressalvas_confirmadas: Annotated[
+        tuple[str, ...],
+        Field(description="Itens com ressalva confirmados explicitamente por ela para ESTE prato."),
+    ] = (),
+    compras: Annotated[
+        tuple[CompraIngrediente, ...],
+        Field(
+            description="Pacotes inteiros e preços para cobrir ingredientes faltantes. "
+            "Deixe vazio se não falta comprar nada."
+        ),
+    ] = (),
+) -> dict[str, Any]:
+    """Aceita um prato no cardápio: reconfere tudo, reserva o estoque e desconta compras em transação."""
+    return _aceitar_prato(
+        caminho_da_planilha(),
+        caminho_do_banco(),
+        nome_prato,
+        porcoes_receita,
+        [item.model_dump() for item in ingredientes],
+        exigencias,
+        porcoes_delivery or None,
+        list(ressalvas_confirmadas),
+        [item.model_dump() for item in compras],
+    )
+
+
+@servidor.tool()
+def desfazer_prato(
+    nome_prato: Annotated[
+        str,
+        Field(description="Nome exato do prato aceito a desfazer."),
+    ],
+    ja_comprou: Annotated[
+        bool,
+        Field(
+            description="True se ela JÁ comprou os ingredientes faltantes (dinheiro não volta e pacote "
+            "inteiro entra no estoque extra). False se ainda não comprou."
+        ),
+    ] = False,
+) -> dict[str, Any]:
+    """Desfaz um prato aceito, devolvendo estoque reservado (e saldo, se ainda não comprou)."""
+    return _desfazer_prato(caminho_do_banco(), nome_prato, ja_comprou)
+
+
+@servidor.tool()
+def calcular_precos(
+    nome_prato: Annotated[
+        str,
+        Field(description="Nome do prato aceito para calcular o custo por porção e os cenários de preço."),
+    ],
+) -> dict[str, Any]:
+    """Calcula custo por porção, preço mínimo (sem lucro) e 3 cenários (20%, 30%, 40%). Só prato aceito."""
+    return _calcular_precos(caminho_do_banco(), nome_prato)
+
+
+@servidor.tool()
+def definir_preco(
+    nome_prato: Annotated[
+        str,
+        Field(description="Nome do prato aceito."),
+    ],
+    preco: Annotated[
+        float,
+        Field(description="Preço de venda por porção escolhido pela Dona Maria, em reais."),
+    ],
+    confirmar_prejuizo: Annotated[
+        bool,
+        Field(
+            description="Só passe True se o preço ficar abaixo do mínimo E ela confirmar explicitamente "
+            "que aceita ter prejuízo nesse prato."
+        ),
+    ] = False,
+) -> dict[str, Any]:
+    """Guarda o preço de venda escolhido pela Dona Maria. Recusa abaixo do mínimo sem confirmação explícita."""
+    return _definir_preco(caminho_do_banco(), nome_prato, preco, confirmar_prejuizo)
 
 
 def main() -> None:

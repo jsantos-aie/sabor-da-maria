@@ -1,0 +1,342 @@
+"""Regras da Etapa 4: aceitar prato, reservar estoque, saldo de R$ 80,00, desfazer, CMV e preços."""
+
+from decimal import Decimal
+
+from sabor.cardapio import aceitar_prato, calcular_precos, definir_preco, desfazer_prato
+from sabor.consulta import consultar
+from sabor.estado import Estado
+from sabor.viabilidade import avaliar_receita, registrar_resposta_cozinha
+
+from conftest import PLANILHA_REAL
+
+
+def _tem_numero(valor):
+    if isinstance(valor, bool):
+        return False
+    if isinstance(valor, (int, float)):
+        return True
+    if isinstance(valor, dict):
+        return any(_tem_numero(v) for v in valor.values())
+    if isinstance(valor, list):
+        return any(_tem_numero(v) for v in valor)
+    return False
+
+
+def _preparar_fogao(banco):
+    registrar_resposta_cozinha(banco, "equipamento", "fogão", "sim", "Tenho fogão de 4 bocas.")
+
+
+def test_dois_pratos_nao_usam_o_mesmo_frango(tmp_path):
+    banco = tmp_path / "sabor.db"
+    _preparar_fogao(banco)
+
+    p1 = aceitar_prato(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Frango ensopado",
+        porcoes_receita=4,
+        ingredientes=[{"ingrediente": "peito de frango", "quantidade": 1500, "unidade": "g"}],
+        exigencias=["fogão"],
+    )
+    assert p1["situacao"] == "aceito"
+    assert p1["saldo_restante"] == "R$ 80,00"
+    assert not _tem_numero(p1)
+
+    # Sobram apenas 500 g dos 2000 g originais.
+    p2_sem_compra = aceitar_prato(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Strogonoff de frango",
+        porcoes_receita=4,
+        ingredientes=[{"ingrediente": "peito de frango", "quantidade": 1000, "unidade": "g"}],
+        exigencias=["fogão"],
+    )
+    assert p2_sem_compra["situacao"] == "falta_informacao"
+    assert p2_sem_compra["falta_comprar"][0]["ingrediente"] == "Peito de frango"
+    assert p2_sem_compra["falta_comprar"][0]["quantidade"] == "500 g"
+    assert not _tem_numero(p2_sem_compra)
+
+    # Consultar despensa também mostra a reserva.
+    info = consultar(PLANILHA_REAL, "peito de frango", banco=banco)["itens"][0]
+    assert info["reservado"] == "1500 g"
+    assert info["disponivel"] == "500 g"
+
+
+def test_compra_acima_do_saldo_e_recusada_mostrando_quanto_falta(tmp_path):
+    banco = tmp_path / "sabor.db"
+    _preparar_fogao(banco)
+
+    resposta = aceitar_prato(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Moqueca chique",
+        porcoes_receita=4,
+        ingredientes=[{"ingrediente": "camarão", "quantidade": 500, "unidade": "g"}],
+        exigencias=["fogão"],
+        compras=[
+            {
+                "ingrediente": "camarão",
+                "quantidade_pacote": 1,
+                "unidade": "kg",
+                "preco_pacote": 90.00,
+            }
+        ],
+    )
+    assert resposta["situacao"] == "saldo_insuficiente"
+    assert resposta["saldo_disponivel"] == "R$ 80,00"
+    assert resposta["custo_da_compra"] == "R$ 90,00"
+    assert resposta["falta"] == "R$ 10,00"
+    assert not _tem_numero(resposta)
+    assert Estado(banco).listar_pratos_aceitos() == ()
+    assert Estado(banco).saldo_disponivel() == Decimal("80.00")
+
+
+def test_cmv_usa_fracao_usada_e_orcamento_desconta_pacote_inteiro(tmp_path):
+    banco = tmp_path / "sabor.db"
+    _preparar_fogao(banco)
+
+    # Usa 250 g de um pacote de 500 g que custa R$ 10,00 -> orçamento -R$ 10,00, custo receita R$ 5,00.
+    resposta = aceitar_prato(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Creme com creme de leite",
+        porcoes_receita=2,
+        ingredientes=[{"ingrediente": "creme de leite", "quantidade": 250, "unidade": "g"}],
+        exigencias=["fogão"],
+        compras=[
+            {
+                "ingrediente": "creme de leite",
+                "quantidade_pacote": 500,
+                "unidade": "g",
+                "preco_pacote": 10.00,
+            }
+        ],
+    )
+    assert resposta["situacao"] == "aceito"
+    assert resposta["custo_compras"] == "R$ 10,00"
+    assert resposta["saldo_restante"] == "R$ 70,00"
+    assert resposta["custo_total_receita"] == "R$ 5,00"
+    assert resposta["custo_por_porcao"] == "R$ 2,50"
+    assert not _tem_numero(resposta)
+
+    # A sobra (250 g) entra no estoque extra e pode ser usada por outro prato sem pagar de novo.
+    p2 = aceitar_prato(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Molho rosê",
+        porcoes_receita=2,
+        ingredientes=[{"ingrediente": "creme de leite", "quantidade": 200, "unidade": "g"}],
+        exigencias=["fogão"],
+    )
+    assert p2["situacao"] == "aceito"
+    assert p2["custo_compras"] == "R$ 0,00"
+    assert p2["saldo_restante"] == "R$ 70,00"
+    assert p2["custo_total_receita"] == "R$ 4,00"
+    assert p2["custo_por_porcao"] == "R$ 2,00"
+
+
+def test_desfazer_sem_ter_comprado_devolve_estoque_sobra_e_saldo(tmp_path):
+    banco = tmp_path / "sabor.db"
+    _preparar_fogao(banco)
+
+    aceitar_prato(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Frango cremoso",
+        porcoes_receita=4,
+        ingredientes=[
+            {"ingrediente": "peito de frango", "quantidade": 1000, "unidade": "g"},
+            {"ingrediente": "creme de leite", "quantidade": 200, "unidade": "g"},
+        ],
+        exigencias=["fogão"],
+        compras=[
+            {
+                "ingrediente": "creme de leite",
+                "quantidade_pacote": 500,
+                "unidade": "g",
+                "preco_pacote": 12.00,
+            }
+        ],
+    )
+    assert Estado(banco).saldo_disponivel() == Decimal("68.00")
+
+    desfeito = desfazer_prato(banco, "Frango cremoso", ja_comprou=False)
+    assert desfeito["situacao"] == "desfeito"
+    assert desfeito["ja_comprou"] == "nao"
+    assert desfeito["saldo_disponivel"] == "R$ 80,00"
+    assert not _tem_numero(desfeito)
+
+    estado = Estado(banco)
+    assert estado.reservas_ativas_despensa() == {}
+    assert estado.estoque_extra_disponivel() == {}
+    assert estado.saldo_disponivel() == Decimal("80.00")
+
+
+def test_desfazer_quando_ja_comprou_mantem_gasto_e_guarda_pacote_inteiro_no_extra(tmp_path):
+    banco = tmp_path / "sabor.db"
+    _preparar_fogao(banco)
+
+    aceitar_prato(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Frango cremoso",
+        porcoes_receita=4,
+        ingredientes=[
+            {"ingrediente": "peito de frango", "quantidade": 1000, "unidade": "g"},
+            {"ingrediente": "creme de leite", "quantidade": 200, "unidade": "g"},
+        ],
+        exigencias=["fogão"],
+        compras=[
+            {
+                "ingrediente": "creme de leite",
+                "quantidade_pacote": 500,
+                "unidade": "g",
+                "preco_pacote": 12.00,
+            }
+        ],
+    )
+
+    desfeito = desfazer_prato(banco, "Frango cremoso", ja_comprou=True)
+    assert desfeito["situacao"] == "desfeito"
+    assert desfeito["ja_comprou"] == "sim"
+    assert desfeito["saldo_disponivel"] == "R$ 68,00"
+    assert not _tem_numero(desfeito)
+
+    estado = Estado(banco)
+    assert estado.reservas_ativas_despensa() == {}
+    extras = estado.estoque_extra_disponivel()
+    assert extras[("creme de leite", "g")].quantidade == Decimal("500")
+
+    # Próximo prato enxerga os 500 g inteiros disponíveis sem comprar de novo.
+    aval = avaliar_receita(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Strogonoff",
+        porcoes_receita=4,
+        ingredientes=[{"ingrediente": "creme de leite", "quantidade": 400, "unidade": "g"}],
+        exigencias=["fogão"],
+    )
+    assert aval["situacao"] == "viavel"
+    assert aval["falta_comprar"] == []
+
+
+def test_desfazer_bloqueado_se_outro_prato_ja_reservou_a_sobra(tmp_path):
+    banco = tmp_path / "sabor.db"
+    _preparar_fogao(banco)
+
+    aceitar_prato(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Prato A",
+        porcoes_receita=2,
+        ingredientes=[{"ingrediente": "creme de leite", "quantidade": 300, "unidade": "g"}],
+        exigencias=["fogão"],
+        compras=[
+            {
+                "ingrediente": "creme de leite",
+                "quantidade_pacote": 500,
+                "unidade": "g",
+                "preco_pacote": 10.00,
+            }
+        ],
+    )
+    aceitar_prato(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Prato B",
+        porcoes_receita=2,
+        ingredientes=[{"ingrediente": "creme de leite", "quantidade": 150, "unidade": "g"}],
+        exigencias=["fogão"],
+    )
+
+    bloqueado = desfazer_prato(banco, "Prato A", ja_comprou=False)
+    assert bloqueado["situacao"] == "impedido_por_dependencia"
+    assert "Prato B" in bloqueado["motivo"]
+    assert not _tem_numero(bloqueado)
+
+
+def test_aceitar_reconfere_exigencias_e_impede_forno_nao_perguntado_ou_ressalva(tmp_path):
+    banco = tmp_path / "sabor.db"
+    r1 = aceitar_prato(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Frango assado",
+        porcoes_receita=4,
+        ingredientes=[{"ingrediente": "peito de frango", "quantidade": 500, "unidade": "g"}],
+        exigencias=["forno"],
+    )
+    assert r1["situacao"] == "falta_informacao"
+    assert Estado(banco).listar_pratos_aceitos() == ()
+
+    registrar_resposta_cozinha(banco, "equipamento", "forno", "com_ressalva", "Às vezes apaga.")
+    r2 = aceitar_prato(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Frango assado",
+        porcoes_receita=4,
+        ingredientes=[{"ingrediente": "peito de frango", "quantidade": 500, "unidade": "g"}],
+        exigencias=["forno"],
+    )
+    assert r2["situacao"] == "precisa_confirmar_ressalva"
+    assert Estado(banco).listar_pratos_aceitos() == ()
+
+
+def test_calcular_precos_so_para_prato_aceito_e_definir_preco_trava_prejuizo(tmp_path):
+    banco = tmp_path / "sabor.db"
+    _preparar_fogao(banco)
+
+    antes = calcular_precos(banco, "Frango com batata")
+    assert antes["situacao"] == "prato_nao_aceito"
+    assert not _tem_numero(antes)
+
+    # 1000 g frango (R$ 14,00) + 1000 g batata (R$ 6,00) = R$ 20,00 / 4 porções = R$ 5,00 cada.
+    aceito = aceitar_prato(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Frango com batata",
+        porcoes_receita=4,
+        ingredientes=[
+            {"ingrediente": "peito de frango", "quantidade": 1000, "unidade": "g"},
+            {"ingrediente": "batata", "quantidade": 1000, "unidade": "g"},
+        ],
+        exigencias=["fogão"],
+    )
+    assert aceito["situacao"] == "aceito"
+    assert aceito["custo_por_porcao"] == "R$ 5,00"
+
+    tabela = calcular_precos(banco, "Frango com batata")
+    assert tabela["situacao"] == "calculado"
+    assert tabela["custo_por_porcao"] == "R$ 5,00"
+    assert tabela["preco_minimo"]["preco"] == "R$ 5,56"
+    assert len(tabela["cenarios"]) == 3
+    assert "gás" in tabela["aviso"].lower()
+    assert "embalagem" in tabela["aviso"].lower()
+    assert "tempo" in tabela["aviso"].lower()
+    assert not _tem_numero(tabela)
+
+    # Preço abaixo do mínimo é recusado por padrão.
+    recusado = definir_preco(banco, "Frango com batata", 5.00)
+    assert recusado["situacao"] == "preco_abaixo_do_minimo"
+    assert recusado["prejuizo_por_porcao"] == "R$ 0,50"
+    assert not _tem_numero(recusado)
+    assert Estado(banco).buscar_prato_aceito("Frango com batata").preco_definido is None
+
+    # Com confirmação explícita, salva com aviso de prejuízo.
+    com_prejuizo = definir_preco(banco, "Frango com batata", 5.00, confirmar_prejuizo=True)
+    assert com_prejuizo["situacao"] == "definido"
+    assert com_prejuizo["prejuizo_por_porcao"] == "R$ 0,50"
+    assert not _tem_numero(com_prejuizo)
+
+    # Preço acima do mínimo atualiza com lucro e margem.
+    valido = definir_preco(banco, "Frango com batata", 10.00)
+    assert valido["situacao"] == "definido"
+    assert valido["preco"] == "R$ 10,00"
+    assert valido["taxa_10_porcento"] == "R$ 1,00"
+    assert valido["lucro"] == "R$ 4,00"
+    assert valido["margem_liquida"] == "40%"
+    assert not _tem_numero(valido)
+
+    # Depois de desfazer, calcular_precos volta a recusar.
+    desfazer_prato(banco, "Frango com batata")
+    depois = calcular_precos(banco, "Frango com batata")
+    assert depois["situacao"] == "prato_nao_aceito"

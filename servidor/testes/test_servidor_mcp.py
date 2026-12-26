@@ -12,6 +12,10 @@ FERRAMENTAS_ESPERADAS = [
     "registrar_peso_unidade",
     "registrar_resposta",
     "avaliar_receita",
+    "aceitar_prato",
+    "desfazer_prato",
+    "calcular_precos",
+    "definir_preco",
 ]
 
 
@@ -203,3 +207,49 @@ def test_exigencias_vazias_recusa_pelo_protocolo(tmp_path):
     )
     assert resposta["situacao"] == "erro_no_pedido"
     assert "exigências" in resposta["motivo"].lower()
+
+
+def test_fluxo_etapa_4_aceite_precos_reserva_e_desfazer_pelo_protocolo(tmp_path):
+    banco = str(tmp_path / "sabor.db")
+    _chamar(
+        "registrar_resposta",
+        {"categoria": "equipamento", "item": "fogão", "status": "sim", "frase_original": "Tenho fogão."},
+        SABOR_BANCO=banco,
+    )
+
+    p1 = _chamar(
+        "aceitar_prato",
+        {
+            "nome_prato": "Frango simples",
+            "porcoes_receita": 4,
+            "ingredientes": [{"ingrediente": "peito de frango", "quantidade": 1500, "unidade": "g"}],
+            "exigencias": ["fogão"],
+        },
+        SABOR_BANCO=banco,
+    )
+    assert p1["situacao"] == "aceito"
+
+    precos = _chamar("calcular_precos", {"nome_prato": "Frango simples"}, SABOR_BANCO=banco)
+    assert precos["situacao"] == "calculado"
+    assert len(precos["cenarios"]) == 3
+
+    definido = _chamar("definir_preco", {"nome_prato": "Frango simples", "preco": 10.0}, SABOR_BANCO=banco)
+    assert definido["situacao"] == "definido"
+
+    # Segundo prato em outro processo enxerga só 500 g restantes de frango.
+    p2 = _chamar(
+        "aceitar_prato",
+        {
+            "nome_prato": "Outro frango",
+            "porcoes_receita": 2,
+            "ingredientes": [{"ingrediente": "peito de frango", "quantidade": 1000, "unidade": "g"}],
+            "exigencias": ["fogão"],
+        },
+        SABOR_BANCO=banco,
+    )
+    assert p2["situacao"] == "falta_informacao"
+    assert p2["falta_comprar"][0]["quantidade"] == "500 g"
+
+    desfeito = _chamar("desfazer_prato", {"nome_prato": "Frango simples", "ja_comprou": False}, SABOR_BANCO=banco)
+    assert desfeito["situacao"] == "desfeito"
+    assert desfeito["saldo_disponivel"] == "R$ 80,00"

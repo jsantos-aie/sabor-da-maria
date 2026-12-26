@@ -12,6 +12,7 @@ Registramos aqui apenas decisões com **trade-off real** — escolhas triviais d
 | [0006](0006-ferramenta-devolve-texto-pronto.md) | Ferramentas devolvem texto pronto e esquema simples | Zero números crus, `situacao` explícita e sem `anyOf` |
 | [0007](0007-viabilidade-com-ressalva-e-porcoes.md) | Exigências com ressalva e porções ajustáveis | `sim` / `nao` / `com_ressalva` + confirmação por prato; `porcoes_receita` padrão |
 | [0008](0008-auditoria-de-vulnerabilidades.md) | Auditoria de vulnerabilidades por etapa | Patch de lockfile no Hermes 1.1.1 e risco aceito em `pillow` |
+| [0009](0009-aceite-transacional-sobras-e-precos.md) | Aceite transacional, sobras e trava de preço | `BEGIN IMMEDIATE`, `estoque_extra`, `ja_comprou` e `confirmar_prejuizo` |
 
 ## Em aberto
 

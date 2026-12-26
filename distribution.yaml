@@ -1,6 +1,6 @@
 # Manifesto do perfil para o Hermes Agent. Instalar: hermes profile install <esta pasta> --alias
 name: sabor-da-maria
-version: 0.3.0
+version: 0.4.0
 description: "Consultora que ajuda a Dona Maria a sair da despensa e chegar ao cardápio do delivery"
 hermes_requires: ">=1.1.0"
 author: "José Santos"
