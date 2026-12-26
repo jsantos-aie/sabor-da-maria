@@ -1,0 +1,23 @@
+# Manifesto do perfil para o Hermes Agent. Instalar: hermes profile install <esta pasta> --alias
+name: sabor-da-maria
+version: 0.2.0
+description: "Consultora que ajuda a Dona Maria a sair da despensa e chegar ao cardápio do delivery"
+hermes_requires: ">=1.1.0"
+author: "José Santos"
+
+env_requires:
+  - name: GOOGLE_API_KEY
+    description: "Chave da API do Gemini, o modelo usado por enquanto"
+    required: true
+
+# Só isto é copiado para o perfil instalado. Sem esta lista o Hermes copia a pasta inteira,
+# com .git, ambiente virtual, testes e documentos (ADR-0015).
+distribution_owned:
+  - distribution.yaml
+  - SOUL.md
+  - config.yaml
+  - dados
+  - servidor/pyproject.toml
+  - servidor/uv.lock
+  - servidor/.python-version
+  - servidor/sabor

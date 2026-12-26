@@ -1,0 +1,51 @@
+# Configuração do perfil Sabor da Maria. O que não está aqui segue o padrão do Hermes.
+
+# Versão do formato de configuração do Hermes 1.1. Sem ela o Hermes trata o arquivo como antigo.
+_config_version: 61
+
+# Modelo provisório. A escolha definitiva sai das conversas de teste da etapa 6.
+model:
+  default: "gemini-4-neon"
+  provider: "gemini"
+
+# O agente só enxerga as ferramentas do servidor do projeto.
+# Uma lista que cita um servidor MCP liga só esse servidor, e nenhuma ferramenta do Hermes.
+platform_toolsets:
+  cli: [sabor]
+
+# Com uma ferramenta só, a busca de ferramentas do Hermes não ajuda: ela esconde o esquema
+# atrás de duas chamadas extras (tool_describe e tool_call). Desligada, o modelo vê a ferramenta direto.
+tools:
+  tool_search:
+    enabled: off
+
+# Segunda trava: estas ficam desligadas mesmo que alguém as coloque na lista acima (ADR-0008).
+agent:
+  disabled_toolsets:
+    - terminal
+    - file
+    - code_execution
+    - browser
+    - computer_use
+    - delegation
+    - cronjob
+
+mcp_servers:
+  sabor:
+    # O servidor vai junto com o perfil instalado. O caminho usa ${userHome} e o nome do perfil,
+    # e não ${HERMES_HOME}: a conversa roda em um processo do Hermes compartilhado entre perfis,
+    # onde HERMES_HOME aponta para ~/.hermes, e não para a pasta deste perfil (ADR-0015).
+    command: "uv"
+    args:
+      - "run"
+      - "--project"
+      - "${userHome}/.hermes/profiles/sabor-da-maria/servidor"
+      - "--no-dev"
+      - "python"
+      - "-m"
+      - "sabor.servidor_mcp"
+    cwd: "${userHome}/.hermes/profiles/sabor-da-maria/servidor"
+    timeout: 30
+    tools:
+      resources: false
+      prompts: false
