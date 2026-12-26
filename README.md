@@ -13,7 +13,7 @@ Agente que ajuda a Dona Maria a sair da despensa e chegar ao cardápio do delive
 
 | Etapa | Situação |
 | :--- | :--- |
-| 1. Instalação | Em andamento: falta escolher o modelo e fazer o Hermes responder a um "oi" |
+| 1. Instalação | Concluída em 2026-12-26 |
 | 2. Estrutura mínima | Não iniciada |
 | 3. Perguntas e viabilidade | Não iniciada |
 | 4. Aceite, CMV e preço | Não iniciada |
@@ -90,7 +90,9 @@ hermes doctor
 hermes chat -q "oi" --oneshot
 ```
 
-No `hermes doctor`, os avisos de Chromium e `computer_use` ausentes são esperados.
+No `hermes doctor`, os avisos de Chromium e `computer_use` ausentes são esperados. Ele também lista chaves opcionais não configuradas (Discord, busca no X, geração de imagem) e uma vulnerabilidade npm em pacotes internos do Hermes. Nenhum desses impede o uso.
+
+O modelo é provisório. A escolha definitiva sai das conversas de teste da etapa 6.
 
 ## Versões usadas
 
@@ -99,6 +101,7 @@ No `hermes doctor`, os avisos de Chromium e `computer_use` ausentes são esperad
 | Hermes Agent | 1.1.1 (2026.9.24), canal stable |
 | uv | 0.14.0 |
 | Python (servidor) | 3.14 |
+| Modelo (provisório) | `gemini-4-neon`, pela API do Gemini |
 | mcp | 2.4.1 |
 | openpyxl | 3.1.5 |
 | pytest | 9.2.0 |

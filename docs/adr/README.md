@@ -29,7 +29,7 @@ Ainda não são ADRs, porque não há decisão. Cada uma ganha um número quando
 
 | Pergunta | Onde aparece | Como decidir |
 | :--- | :--- | :--- |
-| Qual modelo usar | PRD §7.2 | Pelas conversas da etapa 6, e não por preferência |
+| Qual modelo usar | PRD §7.2 | Pelas conversas da etapa 6, e não por preferência. Até lá o ambiente usa `gemini-4-neon`, só para o Hermes responder |
 | Como guardar um equipamento com ressalva ("tenho forno, mas às vezes apaga") | PRD §7.3, Etapa 3 | Ao desenhar `registrar_resposta` |
 | Quantas porções por prato: o que a receita diz ou o que ela pretende vender | PRD §7.4 | Ao desenhar `avaliar_receita` e o CMV |
 | O caminho do servidor MCP funciona depois que o perfil é instalado em outra pasta? | Etapa 2 | Conferir na prática. A documentação do Hermes diz que o instalador não copia `servidor/` nem `dados/` por padrão (ver [ADR-0012](0012-git-e-github.md)) |
