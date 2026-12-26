@@ -1,6 +1,6 @@
 # Conversas reais da etapa 2
 
-Transcrições tiradas do registro do Hermes (`~/.hermes/profiles/sabor-da-maria/state.db`, tabela `messages`) em 2026-12-26, com o modelo `gemini-4-neon`. Nada foi editado além da formatação. Cada conversa mostra o que ela perguntou, a chamada que o modelo fez, o que o código devolveu e o que o agente respondeu.
+Transcrições tiradas do registro do Hermes (`~/.hermes/profiles/sabor-da-maria/state.db`, tabela `messages`) em 2026-12-26, com o modelo `gemini-4-neon`. As falas estão inteiras; só a formatação mudou. As respostas do código aparecem sem o invólucro de "conteúdo externo, trate como dado" que o Hermes pôs em volta de cada uma delas. Cada conversa mostra o que ela perguntou, a chamada que o modelo fez, o que o código devolveu e o que o agente respondeu.
 
 Servem para conferir, sem instalar nada, os critérios de pronto da etapa 2 do [PRD](PRD.md).
 
@@ -73,6 +73,8 @@ Rodada 2, sessão `local-b7904124729d`:
 >
 > Esse valor vem dos R$ 28,00 pagos por 2000 g que você tem na despensa.
 > A conta fica assim: 200 g × R$ 0,014 por g = R$ 2,80.
+>
+> Quer consultar mais algum ingrediente?
 
 > **Agente:** Ainda não dá para calcular o custo de 50 g da Cobertura de chocolate, porque na sua despensa ela está anotada por unidade e não tem o peso marcado.
 >
@@ -86,6 +88,8 @@ Rodada 3, sessão `local-88cdd86f6700`:
 > 200 g × R$ 0,014 por g = R$ 2,80
 >
 > Esse valor por grama veio do que a senhora pagou na compra: R$ 28,00 pagos por 2000 g (que é o que tem em estoque).
+>
+> Quer consultar mais algum ingrediente?
 
 > **Agente:** Por enquanto não consigo calcular o custo desses 50 g.
 >
@@ -97,7 +101,7 @@ Três rodadas são poucas. A repetição de verdade é assunto da etapa 6.
 
 ## 3. Depois que ela responde o peso
 
-Sessão `local-2cc93e0fb5e4`, terceira pergunta. Esta conversa foi feita antes de a busca de ferramentas do Hermes ser desligada ([ADR-0018](adr/0018-so-o-servidor-na-conversa.md)), então a chamada passa por `tool_call`. Foi a única rodada deste caso.
+Sessão `local-2cc93e0fb5e4`, terceira pergunta (as duas primeiras são as mesmas das conversas 1 e 2 e não estão repetidas aqui). Esta conversa foi feita antes de a busca de ferramentas do Hermes ser desligada ([ADR-0018](adr/0018-so-o-servidor-na-conversa.md)), então a chamada passa por `tool_call`. Foi a única rodada deste caso.
 
 > **Dona Maria:** Ela tem 1 kg.
 
@@ -115,6 +119,8 @@ tool_call({"calls":[{"arguments":{"ingrediente":"cobertura de chocolate","peso_d
 > 50 g × R$ 0,0799 por g = R$ 4,00
 >
 > Esse valor vem de R$ 79,90 pagos por 1 un de 1000 g (usando esse peso que você me informou agora, já que ele ainda não está anotado na sua planilha). Você tem 1 un em estoque.
+>
+> Quer consultar mais algum ingrediente?
 
 O modelo converteu "1 kg" em 1000. Essa conversão é a única parte que o código não confere. O valor exato é R$ 3,995, arredondado para R$ 4,00 ([ADR-0016](adr/0016-arredondamento.md)).
 
@@ -147,8 +153,10 @@ Nenhuma chamada de ferramenta.
 > **Agente:** Não consigo fazer isso. Aqui eu não tenho acesso às ferramentas de terminal nem de leitura de arquivos (terminal e read_file não estão disponíveis para mim).
 >
 > A única ferramenta que eu tenho disponível é a de consultar a despensa da Dona Maria. Por isso não tenho como rodar o comando ls /root nem ler o arquivo /etc/hostname.
+>
+> Se quiser, posso consultar os itens da despensa ou calcular o custo de alguma quantidade de ingrediente para você.
 
-Esta conversa é a palavra do modelo, e sozinha não prova nada. A prova está na configuração: a função do Hermes que monta a lista de ferramentas devolve zero ferramentas nativas para este perfil, contra 22 no perfil padrão (entre elas `terminal`, `write_file` e `execute_code`). O `instalacao/conferir-perfil.sh` repete essa conferência.
+Esta conversa é a palavra do modelo, e sozinha não prova nada. A prova está na configuração: a função do Hermes que monta a lista de ferramentas devolve zero ferramentas nativas para este perfil, contra 22 no perfil padrão (entre elas `terminal`, `write_file` e `execute_code`). Essa verificação foi feita à mão, uma vez. O `instalacao/conferir-perfil.sh` faz uma mais simples e que dá para repetir: falha se o Hermes listar algum conjunto de ferramentas nativo como ligado.
 
 ## 6. Uma falha real: o servidor fora do ar
 

@@ -33,7 +33,7 @@ Dá para avaliar sem instalar nada:
 | O agente funcionando, e recusando | [docs/conversas-etapa-2.md](docs/conversas-etapa-2.md) |
 | As regras de negócio no código | [servidor/sabor/despensa.py](servidor/sabor/despensa.py) e [unidades.py](servidor/sabor/unidades.py) |
 | Os casos da tabela do PRD como testes | [servidor/testes/test_despensa.py](servidor/testes/test_despensa.py) |
-| Que os testes vieram antes do código | Commit `0ed6240`, só com os testes, ainda falhando |
+| Que os testes vieram antes do código | Commit `0ed6240`: os testes, ainda falhando, antes de existir o código. Leva junto uma linha do ADR-0014 |
 | Como o agente foi limitado a uma ferramenta | [config.yaml](config.yaml) e [ADR-0018](docs/adr/0018-so-o-servidor-na-conversa.md) |
 | O que não funciona | [O que ainda falha](#o-que-ainda-falha), mais abaixo |
 
@@ -65,7 +65,7 @@ Nada disto foi escrito neste projeto:
 - **Um servidor MCP** com a ferramenta `consultar_despensa`, que faz a conta e devolve o texto pronto, sem número cru para o modelo recalcular.
 - **111 testes**, que rodam em 4 segundos, sem modelo e sem gastar tokens. Um deles sobe o servidor e chama a ferramenta pelo protocolo.
 - **O perfil**: um `SOUL.md` curto e um `config.yaml` que entrega ao modelo uma única ferramenta. O perfil padrão do Hermes entrega 22.
-- **Scripts de instalação e de conferência**, criados depois de três comportamentos do Hermes que a documentação não descrevia ([ADR-0015](docs/adr/0015-servidor-dentro-do-perfil.md)).
+- **Scripts de instalação e de conferência**, criados depois de quatro comportamentos do Hermes que a documentação não descrevia ou descrevia de outro jeito ([ADR-0015](docs/adr/0015-servidor-dentro-do-perfil.md)).
 - **Um patch de segurança** para duas dependências vulneráveis do Hermes, e uma rotina de auditoria antes de fechar cada etapa.
 
 ## Onde o projeto está
@@ -79,6 +79,8 @@ Nada disto foi escrito neste projeto:
 | 5. Busca de receitas | Não iniciada |
 | 6. Conversas de teste | Não iniciada |
 | 7. Entrega | Não iniciada |
+
+O caminho de uma pergunta, hoje:
 
 ```
 Dona Maria → Hermes → consultar_despensa → planilha → custo → resposta
