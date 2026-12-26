@@ -1,0 +1,52 @@
+# Credenciais: nunca vão para o repositório
+auth.json
+.env
+.env.*
+!.env.example
+
+# Estado local do agente (banco SQLite). O Hermes não toca nesta pasta
+local/
+*.db
+*.db-shm
+*.db-wal
+
+# Dados de uso do Hermes, caso apareçam na pasta do perfil
+memories/
+sessions/
+logs/
+plans/
+workspace/
+home/
+cache/
+image_cache/
+audio_cache/
+document_cache/
+checkpoints/
+sandboxes/
+backups/
+gateway.pid
+gateway_state.json
+processes.json
+auth.lock
+active_profile
+.update_check
+.hermes_history
+errors.log
+cron/*
+!cron/jobs.json
+skills/.*
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Planilha aberta no Excel ou LibreOffice
+~$*
+.~lock.*
+
+# Sistema e editor
+.DS_Store
+.idea/
+.vscode/
