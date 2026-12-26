@@ -131,3 +131,25 @@ def test_nenhum_numero_cru_na_resposta():
 
     for resposta in (consultar(PLANILHA_REAL), consultar(PLANILHA_REAL, "frango", 200, "g")):
         assert not tem_numero(resposta)
+
+
+def test_peso_dito_por_ela_entra_na_conta_e_fica_marcado():
+    resposta = consultar(PLANILHA_REAL, "cobertura de chocolate", 50, "g", peso_da_unidade_g=1000)
+    assert resposta["situacao"] == "calculado"
+    assert resposta["custo"] == "R$ 4,00"
+    assert resposta["conta"] == "50 g × R$ 0,0799 por g = R$ 4,00"
+    assert resposta["custo_unitario_vem_de"] == "R$ 79,90 pagos por 1 un de 1000 g"
+    assert "não está na planilha" in resposta["peso_informado"]
+
+
+def test_item_por_peso_pedido_em_unidades_com_o_peso_dito_por_ela():
+    resposta = consultar(PLANILHA_REAL, "cebola", 2, "un", peso_da_unidade_g=150)
+    assert resposta["custo"] == "R$ 1,20"
+    assert resposta["quantidade"] == "2 un de 150 g (300 g)"
+    assert resposta["conta"] == "300 g × R$ 0,004 por g = R$ 1,20"
+
+
+def test_peso_invalido_vira_erro_no_pedido():
+    resposta = consultar(PLANILHA_REAL, "cobertura de chocolate", 50, "g", peso_da_unidade_g=0)
+    assert resposta["situacao"] == "erro_no_pedido"
+    assert "peso" in resposta["motivo"]

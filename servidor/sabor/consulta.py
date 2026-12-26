@@ -10,7 +10,7 @@ from typing import Any
 
 from sabor.despensa import Custo, Despensa, ErroPlanilha, Item, Situacao, carregar
 from sabor.dinheiro import em_reais, em_reais_exato, numero
-from sabor.unidades import UNIDADE, ErroUnidade, para_decimal
+from sabor.unidades import GRAMA, UNIDADE, ErroUnidade, para_decimal
 
 _AVISO_LISTA = (
     "Estoque e preços são os da planilha. O custo unitário é o preço total pago dividido "
@@ -47,17 +47,45 @@ def _erro_no_pedido(motivo: str) -> dict[str, Any]:
 
 def _calculado(custo: Custo) -> dict[str, Any]:
     item = custo.item
-    pedido = _quantidade(custo.quantidade_na_base, item.base)
+    peso = custo.peso_da_unidade
+    total = em_reais(custo.valor)
+    origem = _origem(item)
+    if peso is None:
+        # Pedido e planilha na mesma grandeza.
+        base, unitario = item.base, item.custo_unitario
+        pedido = _quantidade(custo.quantidade_na_base, base)
+        acima_do_estoque = custo.quantidade_na_base > item.estoque
+    elif item.base == UNIDADE:
+        # Comprado por unidade, pedido em gramas, com o peso que ela informou.
+        base, unitario = GRAMA, item.custo_unitario / peso
+        pedido = _quantidade(custo.quantidade_na_base, base)
+        origem += f" de {_quantidade(peso, GRAMA)}"
+        acima_do_estoque = custo.quantidade_na_base > item.estoque * peso
+    else:
+        # Comprado por peso, pedido em unidades, com o peso que ela informou.
+        base, unitario = item.base, item.custo_unitario
+        unidades = custo.quantidade_na_base / peso
+        pedido = (
+            f"{_quantidade(unidades, UNIDADE)} de {_quantidade(peso, GRAMA)} "
+            f"({_quantidade(custo.quantidade_na_base, base)})"
+        )
+        acima_do_estoque = custo.quantidade_na_base > item.estoque
+
     resposta = {
         "situacao": Situacao.CALCULADO.value,
         "ingrediente": item.nome,
         "quantidade": pedido,
-        "custo": em_reais(custo.valor),
-        "conta": f"{pedido} × {em_reais_exato(item.custo_unitario)} por {item.base} = {em_reais(custo.valor)}",
-        "custo_unitario_vem_de": _origem(item),
+        "custo": total,
+        "conta": f"{_quantidade(custo.quantidade_na_base, base)} × {em_reais_exato(unitario)} por {base} = {total}",
+        "custo_unitario_vem_de": origem,
         "em_estoque": _quantidade(item.estoque, item.base),
     }
-    if custo.quantidade_na_base > item.estoque:
+    if peso is not None:
+        resposta["peso_informado"] = (
+            f"{_quantidade(peso, GRAMA)} por unidade, dito por ela na conversa. "
+            "Esse peso não está na planilha."
+        )
+    if acima_do_estoque:
         resposta["aviso"] = "A quantidade pedida é maior que o estoque da planilha."
     return resposta
 
@@ -97,8 +125,12 @@ def consultar(
     ingrediente: str | None = None,
     quantidade: object = None,
     unidade: str | None = None,
+    peso_da_unidade_g: object = None,
 ) -> dict[str, Any]:
-    """Responde a uma consulta à despensa. Sempre devolve um dicionário com a chave `situacao`."""
+    """Responde a uma consulta à despensa. Sempre devolve um dicionário com a chave `situacao`.
+
+    `peso_da_unidade_g` só entra quando ela disse, na conversa, quanto pesa uma unidade do item.
+    """
     ingrediente = (ingrediente or "").strip() or None
     unidade = (unidade or "").strip() or None
     if isinstance(quantidade, str) and not quantidade.strip():
@@ -128,7 +160,12 @@ def consultar(
         return _so_o_item(despensa, ingrediente)
 
     try:
-        custo = despensa.custo(ingrediente, para_decimal(quantidade), unidade)
+        peso = None if peso_da_unidade_g is None else para_decimal(peso_da_unidade_g)
+    except ValueError:
+        return _erro_no_pedido(f"O peso da unidade precisa ser um número em gramas, e veio {peso_da_unidade_g!r}.")
+
+    try:
+        custo = despensa.custo(ingrediente, para_decimal(quantidade), unidade, peso)
     except ErroUnidade as erro:
         return _erro_no_pedido(str(erro))
     except ValueError as erro:

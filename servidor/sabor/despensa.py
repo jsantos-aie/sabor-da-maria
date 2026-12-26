@@ -70,6 +70,8 @@ class Custo:
     motivo: str | None = None
     falta_saber: str | None = None
     candidatos: tuple[str, ...] = ()
+    # Peso de uma unidade, em gramas, quando ela informou na conversa e a conta precisou dele.
+    peso_da_unidade: Decimal | None = None
 
 
 def _palavras(texto: str) -> tuple[str, ...]:
@@ -113,12 +115,27 @@ class Despensa:
             if all(any(_mesma_palavra(p, q) for q in _palavras(item.nome)) for p in pedido)
         )
 
-    def custo(self, ingrediente: str, quantidade: Decimal, unidade: str) -> Custo:
-        """R1 aplicada a uma quantidade. Levanta ErroUnidade se a unidade do pedido não existe."""
+    def custo(
+        self,
+        ingrediente: str,
+        quantidade: Decimal,
+        unidade: str,
+        peso_da_unidade: Decimal | None = None,
+    ) -> Custo:
+        """R1 aplicada a uma quantidade. Levanta ErroUnidade se a unidade do pedido não existe.
+
+        `peso_da_unidade` é o peso de uma unidade em gramas, dito por ela na conversa. Liga
+        gramas e unidades: "50 g da cobertura, que pesa 1 kg" ou "2 cebolas de 150 g".
+        """
         if not isinstance(quantidade, Decimal):
             raise TypeError(f"quantidade precisa ser Decimal, e veio {type(quantidade).__name__}")
         if quantidade <= 0:
             raise ValueError(f"a quantidade precisa ser maior que zero, e veio {quantidade}")
+        if peso_da_unidade is not None:
+            if not isinstance(peso_da_unidade, Decimal):
+                raise TypeError(f"o peso precisa ser Decimal, e veio {type(peso_da_unidade).__name__}")
+            if peso_da_unidade <= 0:
+                raise ValueError(f"o peso da unidade precisa ser maior que zero, e veio {peso_da_unidade}")
         medida = interpretar_unidade(unidade, "no pedido")
         pedido = dict(pedido=ingrediente, quantidade=quantidade, unidade=unidade)
 
@@ -141,16 +158,28 @@ class Despensa:
 
         item = achados[0]
         achado = dict(ingrediente=item.nome, item=item, **pedido)
-        if medida.base != item.base:
+        na_base = quantidade * medida.fator
+        if medida.base == item.base:
+            exato = na_base * item.custo_unitario
+            peso_usado = None
+        elif peso_da_unidade is not None and {medida.base, item.base} == {GRAMA, UNIDADE}:
+            peso_usado = peso_da_unidade
+            if item.base == UNIDADE:
+                # Pedido em gramas, item comprado por unidade: preço ÷ (unidades × peso) por grama.
+                exato = na_base * item.preco_total / (item.comprado * peso_usado)
+            else:
+                # Pedido em unidades, item comprado por peso: as unidades viram gramas.
+                na_base = na_base * peso_usado
+                exato = na_base * item.custo_unitario
+        else:
             return Custo(Situacao.SEM_CUSTO_NESSA_UNIDADE, **_sem_conversao(item, medida.base), **achado)
 
-        na_base = quantidade * medida.fator
-        exato = na_base * item.custo_unitario
         return Custo(
             Situacao.CALCULADO,
             quantidade_na_base=na_base,
             valor_exato=exato,
             valor=centavos(exato),
+            peso_da_unidade=peso_usado,
             **achado,
         )
 

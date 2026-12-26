@@ -1,9 +1,13 @@
 """Apoio aos testes: a planilha real e uma fábrica de planilhas pequenas."""
 
+import sys
 from pathlib import Path
 
 import pytest
 from openpyxl import Workbook
+
+# Os testes não deixam __pycache__ em sabor/: a pasta é copiada como está ao instalar o perfil.
+sys.dont_write_bytecode = True
 
 PLANILHA_REAL = Path(__file__).resolve().parents[2] / "dados" / "despensa_dona_maria.xlsx"
 

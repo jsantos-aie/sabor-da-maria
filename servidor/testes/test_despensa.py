@@ -197,3 +197,41 @@ def test_aba_faltando_e_erro(tmp_path):
     pasta.save(caminho)
     with pytest.raises(ErroPlanilha, match="Precos"):
         carregar(caminho)
+
+
+# --- Peso da unidade informado na conversa (R2, depois da pergunta) ---------------------------
+
+
+def test_com_o_peso_da_unidade_a_cobertura_passa_a_ter_custo_por_grama(despensa):
+    # Ela respondeu: "a cobertura tem 1 kg". R$ 79,90 ÷ 1000 g × 50 g = R$ 3,995.
+    custo = despensa.custo("cobertura de chocolate", Decimal("50"), "g", peso_da_unidade=Decimal("1000"))
+    assert custo.situacao is Situacao.CALCULADO
+    assert custo.valor_exato == Decimal("3.995")
+    assert custo.valor == Decimal("4.00")
+    assert custo.peso_da_unidade == Decimal("1000")
+
+
+def test_com_o_peso_da_unidade_um_item_por_peso_passa_a_ter_custo_por_unidade(despensa):
+    # "1 cebola de 150 g": cebola custa R$ 4,00 o kg.
+    custo = despensa.custo("cebola", Decimal("2"), "un", peso_da_unidade=Decimal("150"))
+    assert custo.situacao is Situacao.CALCULADO
+    assert custo.valor == Decimal("1.20")
+    assert custo.quantidade_na_base == Decimal("300")
+
+
+def test_peso_da_unidade_nao_resolve_volume(despensa):
+    custo = despensa.custo("cobertura de chocolate", Decimal("50"), "ml", peso_da_unidade=Decimal("1000"))
+    assert custo.situacao is Situacao.SEM_CUSTO_NESSA_UNIDADE
+    assert custo.valor is None
+
+
+def test_peso_da_unidade_e_ignorado_quando_nao_precisa(despensa):
+    custo = despensa.custo("frango", Decimal("200"), "g", peso_da_unidade=Decimal("999"))
+    assert custo.valor == Decimal("2.80")
+    assert custo.peso_da_unidade is None
+
+
+@pytest.mark.parametrize("peso", ["0", "-5"])
+def test_peso_da_unidade_precisa_ser_positivo(despensa, peso):
+    with pytest.raises(ValueError):
+        despensa.custo("cobertura de chocolate", Decimal("50"), "g", peso_da_unidade=Decimal(peso))

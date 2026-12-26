@@ -5,9 +5,10 @@ Rodar: uv run python -m sabor.servidor_mcp   (a partir da pasta servidor/)
 
 import os
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 from mcp.server.mcpserver import MCPServer
+from pydantic import Field
 
 from sabor.consulta import consultar
 
@@ -29,9 +30,25 @@ def caminho_da_planilha() -> Path:
 
 @servidor.tool()
 def consultar_despensa(
-    ingrediente: str | None = None,
-    quantidade: float | None = None,
-    unidade: str | None = None,
+    ingrediente: Annotated[
+        str,
+        Field(description='Nome do ingrediente, como ela disse. Exemplo: "frango". Vazio lista a despensa inteira.'),
+    ] = "",
+    quantidade: Annotated[
+        float,
+        Field(description="Quanto do ingrediente. Exemplo: 200. Deixe 0 se ela não pediu um custo."),
+    ] = 0,
+    unidade: Annotated[
+        str,
+        Field(description='Unidade da quantidade: "g", "kg", "ml", "L" ou "un". Vazio se não há quantidade.'),
+    ] = "",
+    peso_da_unidade_g: Annotated[
+        float,
+        Field(
+            description="Peso de UMA unidade do item, em gramas. Só quando a própria Dona Maria disse esse "
+            'peso na conversa ("a cobertura tem 1 kg" vira 1000). Deixe 0 nos outros casos. Nunca um palpite seu.'
+        ),
+    ] = 0,
 ) -> dict[str, Any]:
     """Consulta a despensa da Dona Maria: o que ela tem, quanto pagou e quanto custa uma quantidade.
 
@@ -39,9 +56,6 @@ def consultar_despensa(
     - Sem argumentos: lista todos os itens, com estoque e custo unitário.
     - Só `ingrediente`: mostra esse item.
     - `ingrediente`, `quantidade` e `unidade`: calcula quanto custa essa quantidade.
-      Exemplo: ingrediente="frango", quantidade=200, unidade="g".
-
-    `unidade` aceita g, kg, ml, L ou un.
 
     Leia o campo `situacao` da resposta:
     - "calculado": o valor está em `custo` e a conta em `conta`. Repita esses textos; não refaça a conta.
@@ -50,7 +64,15 @@ def consultar_despensa(
     - "nao_encontrado": o item não está na despensa. Não é custo zero.
     - "erro_no_pedido" ou "erro_na_planilha": explique o `motivo`.
     """
-    return consultar(caminho_da_planilha(), ingrediente, quantidade, unidade)
+    # Os parâmetros são tipos simples, sem "ou nulo": o Gemini falhava ao montar a chamada com
+    # o esquema anterior. Vazio e zero querem dizer "não informado".
+    return consultar(
+        caminho_da_planilha(),
+        ingrediente or None,
+        quantidade or None,
+        unidade or None,
+        peso_da_unidade_g or None,
+    )
 
 
 def main() -> None:
