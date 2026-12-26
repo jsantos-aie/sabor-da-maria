@@ -2,7 +2,7 @@
 
 - **Status:** Aceita
 - **Data:** 2026-12-26
-- **Origem:** PRD §6, etapas 2 e 3 (consolida os antigos ADRs 0005, 0010 e 0021)
+- **Origem:** PRD §6, etapas 2 e 3
 
 ## Contexto
 

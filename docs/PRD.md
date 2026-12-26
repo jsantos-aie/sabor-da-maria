@@ -3,7 +3,7 @@
 Agente que ajuda a Dona Maria a sair da despensa e chegar ao cardápio do delivery.
 
 - **Base:** Hermes Agent (Nous Research), instalado e customizado. Não é um fork.
-- **Prazo:** 7 dias corridos a partir do recebimento. Data de entrega: _preencher_.
+- **Prazo:** 7 dias corridos a partir do recebimento.
 - **Entrega:** repositório e vídeo de 5 a 10 minutos.
 
 ---
@@ -89,9 +89,9 @@ SQLite já vem com o Python. O Hermes é instalado sem o navegador e sem o contr
 
 **Pronto quando:**
 
-- [ ] `uv run pytest --version` responde dentro de `servidor/`.
-- [ ] `hermes doctor` não aponta erro que impeça o uso.
-- [ ] `hermes` responde a um "oi" com o modelo escolhido.
+- [x] `uv run pytest --version` responde dentro de `servidor/`.
+- [x] `hermes doctor` não aponta erro que impeça o uso.
+- [x] `hermes` responde a um "oi" com o modelo escolhido.
 
 ---
 
@@ -161,10 +161,10 @@ sabor-da-maria/
 
 ### Pronto quando
 
-- [ ] Todos os testes da parte A passam.
-- [ ] "Quanto me custam 200 g de frango?" responde R$ 2,80, e o registro mostra que a ferramenta foi chamada.
-- [ ] "E 50 g da cobertura de chocolate?" faz o agente perguntar o peso, sem inventar.
-- [ ] O agente não consegue executar comandos no computador.
+- [x] Todos os testes da parte A passam.
+- [x] "Quanto me custam 200 g de frango?" responde R$ 2,80, e o registro mostra que a ferramenta foi chamada.
+- [x] "E 50 g da cobertura de chocolate?" faz o agente perguntar o peso, sem inventar.
+- [x] O agente não consegue executar comandos no computador.
 
 ### O que esta etapa não cobre
 
@@ -178,16 +178,17 @@ Não guarda nada entre conversas, não avalia receita e não calcula CMV. A plan
 
 - Entra o **SQLite**, em `local/`. O Hermes não sobrescreve essa pasta ao atualizar o perfil.
 - `registrar_resposta`: guarda o que ela disse sobre equipamento, técnica ou operação (gás, energia, espaço na geladeira, tempo), com a frase original.
+- `registrar_peso_unidade`: persiste o peso de item por unidade informado por ela no SQLite e converte em código ([ADR-0004](adr/0004-estado-no-sqlite-e-planilha-somente-leitura.md)).
 - `avaliar_receita`: recebe ingredientes, porções e exigências. Devolve o que ela tem, o que falta comprar e **o que falta perguntar**.
 - A receita é digitada na conversa. A busca só entra na etapa 5.
 
 **Pronto quando:**
 
-- [ ] Receita que pede forno, sem ninguém ter perguntado: volta com a pergunta sobre o forno.
-- [ ] "Não tenho forno": a receita é recusada com o motivo.
-- [ ] Exigências vazias: a ferramenta recusa e pede a lista.
+- [x] Receita que pede forno, sem ninguém ter perguntado: volta com a pergunta sobre o forno.
+- [x] "Não tenho forno": a receita é recusada com o motivo.
+- [x] Exigências vazias: a ferramenta recusa e pede a lista.
 
-**Decisão em aberto:** como guardar "tenho forno, mas às vezes apaga"?
+**Decisão fechada:** três estados (`sim`, `nao`, `com_ressalva`), com confirmação explícita por prato ([ADR-0007](adr/0007-viabilidade-com-ressalva-e-porcoes.md)).
 
 ## Etapa 4: aceite, CMV e preço
 
@@ -253,7 +254,6 @@ Vários agentes, fila, nuvem, login, aplicativo próprio e controle de vendas. �
 
 ## 7. Em aberto
 
-1. Data exata da entrega.
-2. Qual modelo usar. Decidir com as conversas da etapa 6, e não por preferência.
-3. Como guardar um equipamento com ressalva (etapa 3).
-4. Quantas porções por prato: o que a receita diz ou o que ela pretende vender?
+1. Qual modelo usar. Decidir com as conversas da etapa 6, e não por preferência.
+
+*(As decisões sobre equipamento com ressalva e porções por prato foram fechadas no [ADR-0007](adr/0007-viabilidade-com-ressalva-e-porcoes.md).)*

@@ -2,7 +2,7 @@
 
 - **Status:** Aceita
 - **Data:** 2026-12-26
-- **Origem:** PRD R11 e etapa 2 (consolida os antigos ADRs 0007 e 0016)
+- **Origem:** PRD R11 e etapa 2
 
 ## Contexto
 

@@ -2,7 +2,7 @@
 
 - **Status:** Aceita
 - **Data:** 2026-12-26
-- **Origem:** PRD §7.3, §7.4 e etapa 3 (consolida os antigos ADRs 0019 e 0020)
+- **Origem:** PRD §7.3, §7.4 e etapa 3
 
 ## Contexto
 
