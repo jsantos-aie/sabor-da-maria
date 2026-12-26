@@ -20,6 +20,7 @@ O formato está em [0000-modelo.md](0000-modelo.md) e a regra de uso em [ADR-000
 | [0011](0011-texto-da-web-e-dado.md) | Texto da web é dado, não instrução | Aceita | PRD Etapa 5 |
 | [0012](0012-git-e-github.md) | Git e GitHub, um repositório só | Aceita | Pedido do projeto |
 | [0013](0013-estrategia-de-testes.md) | Contas testadas sem modelo, conversas testadas com repetição | Aceita | PRD Etapas 2 e 6 |
+| [0014](0014-vulnerabilidades-antes-de-avancar.md) | Nenhuma etapa avança com vulnerabilidade que tenha correção | Aceita | Pedido do projeto |
 
 "Origem" diz de onde a decisão veio. As marcadas como **Configuração inicial** foram tomadas ao montar o ambiente e não estavam no PRD: vale revisar.
 

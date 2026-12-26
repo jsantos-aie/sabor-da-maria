@@ -32,6 +32,7 @@ Ainda não há código. Esta versão do repositório deixa o ambiente pronto.
 ├── docs/
 │   ├── PRD.md
 │   └── adr/                       # uma decisão por arquivo
+├── instalacao/                    # patch de segurança para o Hermes 1.1.1
 └── servidor/                      # servidor MCP (Python, uv)
     ├── pyproject.toml
     ├── uv.lock
@@ -68,7 +69,23 @@ curl -fsSL https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scri
 
 O Hermes fica em `~/.hermes`, fora deste repositório.
 
-### 4. Modelo
+### 4. Correção de segurança no Hermes
+
+O Hermes 1.1.1 vem com duas dependências Node vulneráveis (`parse5` e `minimatch`), usadas só nos testes e no lint dele. O patch troca as duas versões no lockfile ([ADR-0014](docs/adr/0014-vulnerabilidades-antes-de-avancar.md)). Rode na raiz deste repositório:
+
+```bash
+git -C ~/.hermes/hermes-agent apply "$(pwd)/instalacao/hermes-1.1.1-lockfile.patch"
+```
+
+Depois refaça a montagem do Hermes, para ele reinstalar os pacotes pelo lockfile corrigido:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.sh | bash -s -- --stage products --non-interactive --skip-browser --skip-computer-use --no-gateway-service
+```
+
+Se o `git apply` falhar, a versão do Hermes mudou. Não force: rode o `hermes doctor` e veja se a correção já veio de fábrica.
+
+### 5. Modelo
 
 ```bash
 hermes setup
@@ -90,7 +107,33 @@ hermes doctor
 hermes chat -q "oi" --oneshot
 ```
 
-No `hermes doctor`, os avisos de Chromium e `computer_use` ausentes são esperados. Ele também lista chaves opcionais não configuradas (Discord, busca no X, geração de imagem) e uma vulnerabilidade npm em pacotes internos do Hermes. Nenhum desses impede o uso.
+No `hermes doctor`, os avisos de Chromium e `computer_use` ausentes são esperados. Ele também lista chaves opcionais não configuradas (Discord, busca no X, geração de imagem). Nenhum desses impede o uso.
+
+## Auditoria de segurança
+
+Feita antes de fechar cada etapa ([ADR-0014](docs/adr/0014-vulnerabilidades-antes-de-avancar.md)).
+
+```bash
+hermes doctor
+```
+
+```bash
+cd servidor && uv audit
+```
+
+```bash
+cd ~/.hermes/hermes-agent && UV_NO_CONFIG=1 uv audit --frozen
+```
+
+Situação em 2026-12-26:
+
+| Onde | Resultado |
+| :--- | :--- |
+| Servidor do projeto | Nenhuma vulnerabilidade conhecida |
+| Hermes, pacotes Node instalados | Nenhuma, depois do patch |
+| Hermes, pacotes Python instalados | Uma, sem correção disponível: `pillow` 13.0.0 (GHSA-rr9w-vmjp-9cg9, média). Risco aceito no ADR-0014 |
+
+A terceira auditoria lê o lockfile inteiro do Hermes e também acusa `pypdf` e `transformers`. Os dois são opcionais e não estão instalados.
 
 O modelo é provisório. A escolha definitiva sai das conversas de teste da etapa 6.
 
