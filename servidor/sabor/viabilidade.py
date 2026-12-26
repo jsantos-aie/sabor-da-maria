@@ -315,12 +315,18 @@ def avaliar_receita(
                 "estoque": estoque_comp,
                 "necessario": custo.quantidade_na_base,
             }
+        elif grupo["base"] == base_comp:
+            grupo["necessario"] += custo.quantidade_na_base
         else:
-            if grupo["base"] != base_comp:
-                # Mesmo item apareceu uma vez em unidade e outra em peso sem peso salvo em comum.
-                grupo["necessario"] += custo.quantidade_na_base
+            # Mistura de 'un' e 'g' para o mesmo item: converte tudo para 'g' pelo peso salvo.
+            assert peso_salvo is not None
+            if grupo["base"] == UNIDADE and base_comp == GRAMA:
+                grupo["base"] = GRAMA
+                grupo["estoque"] = item.estoque * peso_salvo.peso_g
+                grupo["necessario"] = grupo["necessario"] * peso_salvo.peso_g + custo.quantidade_na_base
             else:
-                grupo["necessario"] += custo.quantidade_na_base
+                grupo["necessario"] += custo.quantidade_na_base * peso_salvo.peso_g
+            pesos_usados[item.nome] = peso_salvo
 
     for nome_item, grupo in agrupados.items():
         base_comp = grupo["base"]

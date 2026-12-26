@@ -316,3 +316,62 @@ def test_registrar_resposta_invalida_vira_erro_no_pedido(tmp_path):
     resposta = registrar_resposta_cozinha(banco, "outro", "forno", "sim", "Tenho.")
     assert resposta["situacao"] == "erro_no_pedido"
     assert not _tem_numero(resposta)
+
+
+@pytest.mark.parametrize(
+    "ingredientes",
+    [
+        [
+            {"ingrediente": "cobertura de chocolate", "quantidade": 1, "unidade": "un"},
+            {"ingrediente": "cobertura de chocolate", "quantidade": 200, "unidade": "g"},
+        ],
+        [
+            {"ingrediente": "cobertura de chocolate", "quantidade": 200, "unidade": "g"},
+            {"ingrediente": "cobertura de chocolate", "quantidade": 1, "unidade": "un"},
+        ],
+    ],
+)
+def test_mesmo_item_por_unidade_misturando_un_e_g_converte_antes_de_somar(tmp_path, ingredientes):
+    banco = tmp_path / "sabor.db"
+    registrar_resposta_cozinha(banco, "equipamento", "fogão", "sim", "Tenho fogão.")
+    registrar_peso_de_unidade(PLANILHA_REAL, banco, "cobertura de chocolate", 1, "kg", "Tem 1 kg.")
+
+    resposta = avaliar_receita(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Torta de chocolate",
+        porcoes_receita=8,
+        ingredientes=ingredientes,
+        exigencias=["fogão"],
+    )
+    assert resposta["situacao"] == "viavel"
+    assert resposta["tem_na_despensa"][0]["ingrediente"] == "Cobertura de chocolate"
+    assert resposta["tem_na_despensa"][0]["precisa"] == "1200 g"
+    assert resposta["tem_na_despensa"][0]["em_estoque"] == "1000 g"
+    assert resposta["falta_comprar"][0]["ingrediente"] == "Cobertura de chocolate"
+    assert resposta["falta_comprar"][0]["quantidade"] == "200 g"
+    assert not _tem_numero(resposta)
+
+
+def test_mesmo_item_por_peso_misturando_g_e_un_soma_em_gramas(tmp_path):
+    banco = tmp_path / "sabor.db"
+    registrar_resposta_cozinha(banco, "equipamento", "fogão", "sim", "Tenho fogão.")
+    registrar_peso_de_unidade(PLANILHA_REAL, banco, "cebola", 150, "g", "Cada cebola pesa 150 g.")
+
+    resposta = avaliar_receita(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Refogado especial",
+        porcoes_receita=4,
+        ingredientes=[
+            {"ingrediente": "cebola", "quantidade": 200, "unidade": "g"},
+            {"ingrediente": "cebola", "quantidade": 2, "unidade": "un"},
+        ],
+        exigencias=["fogão"],
+    )
+    assert resposta["situacao"] == "viavel"
+    assert resposta["tem_na_despensa"][0]["ingrediente"] == "Cebola"
+    assert resposta["tem_na_despensa"][0]["precisa"] == "500 g"
+    assert resposta["tem_na_despensa"][0]["em_estoque"] == "1000 g"
+    assert resposta["falta_comprar"] == []
+    assert not _tem_numero(resposta)
