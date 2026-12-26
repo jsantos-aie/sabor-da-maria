@@ -21,8 +21,12 @@ O formato está em [0000-modelo.md](0000-modelo.md) e a regra de uso em [ADR-000
 | [0012](0012-git-e-github.md) | Git e GitHub, um repositório só | Aceita | Pedido do projeto |
 | [0013](0013-estrategia-de-testes.md) | Contas testadas sem modelo, conversas testadas com repetição | Aceita | PRD Etapas 2 e 6 |
 | [0014](0014-vulnerabilidades-antes-de-avancar.md) | Nenhuma etapa avança com vulnerabilidade que tenha correção | Aceita | Pedido do projeto |
+| [0015](0015-servidor-dentro-do-perfil.md) | O servidor viaja dentro do perfil instalado | Aceita | PRD Etapa 2 |
+| [0016](0016-arredondamento.md) | Arredondar só na saída, com meio centavo para cima | Aceita | PRD R11 |
+| [0017](0017-a-ferramenta-faz-a-conta.md) | A ferramenta faz a conta e devolve o texto pronto | Aceita | PRD §2 e Etapa 2 |
+| [0018](0018-so-o-servidor-na-conversa.md) | Na conversa, só as ferramentas do servidor do projeto | Aceita | PRD Etapa 2 |
 
-"Origem" diz de onde a decisão veio. As marcadas como **Configuração inicial** foram tomadas ao montar o ambiente e não estavam no PRD: vale revisar.
+"Origem" diz de onde a decisão veio. As marcadas como **Configuração inicial** foram tomadas ao montar o ambiente e não estavam no PRD: vale revisar. O ADR-0017 amplia a ferramenta descrita no PRD: também vale revisar.
 
 ## Em aberto
 
@@ -33,8 +37,8 @@ Ainda não são ADRs, porque não há decisão. Cada uma ganha um número quando
 | Qual modelo usar | PRD §7.2 | Pelas conversas da etapa 6, e não por preferência. Até lá o ambiente usa `gemini-4-neon`, só para o Hermes responder |
 | Como guardar um equipamento com ressalva ("tenho forno, mas às vezes apaga") | PRD §7.3, Etapa 3 | Ao desenhar `registrar_resposta` |
 | Quantas porções por prato: o que a receita diz ou o que ela pretende vender | PRD §7.4 | Ao desenhar `avaliar_receita` e o CMV |
-| O caminho do servidor MCP funciona depois que o perfil é instalado em outra pasta? | Etapa 2 | Conferir na prática. A documentação do Hermes diz que o instalador não copia `servidor/` nem `dados/` por padrão (ver [ADR-0012](0012-git-e-github.md)) |
-| Com a lista de ferramentas reduzida, o servidor MCP continua disponível? | Etapa 2 | Conferir na prática |
+
+As duas perguntas da etapa 2 (o caminho do servidor depois da instalação e o MCP com a lista de ferramentas reduzida) foram respondidas na prática: ver [ADR-0015](0015-servidor-dentro-do-perfil.md) e [ADR-0018](0018-so-o-servidor-na-conversa.md).
 
 A data de entrega (PRD §7.1) também está em aberto, mas não é decisão de arquitetura.
 

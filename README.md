@@ -14,34 +14,50 @@ Agente que ajuda a Dona Maria a sair da despensa e chegar ao cardápio do delive
 | Etapa | Situação |
 | :--- | :--- |
 | 1. Instalação | Concluída em 2026-12-26 |
-| 2. Estrutura mínima | Não iniciada |
+| 2. Estrutura mínima | Concluída em 2026-12-26 |
 | 3. Perguntas e viabilidade | Não iniciada |
 | 4. Aceite, CMV e preço | Não iniciada |
 | 5. Busca de receitas | Não iniciada |
 | 6. Conversas de teste | Não iniciada |
 | 7. Entrega | Não iniciada |
 
-Ainda não há código. Esta versão do repositório deixa o ambiente pronto.
+Hoje o agente consulta a despensa e calcula quanto custa uma quantidade de ingrediente:
+
+```
+Dona Maria → Hermes → consultar_despensa → planilha → custo → resposta
+```
+
+Ainda não guarda nada entre conversas, não avalia receita e não calcula CMV.
 
 ## O que há aqui
 
 ```
 .
+├── distribution.yaml              # nome, versão e o que vai para o perfil instalado
+├── SOUL.md                        # quem é a consultora
+├── config.yaml                    # modelo, ferramentas ligadas e o servidor MCP
 ├── dados/
 │   └── despensa_dona_maria.xlsx   # o que ela comprou e quanto pagou. Só leitura
 ├── docs/
 │   ├── PRD.md
 │   └── adr/                       # uma decisão por arquivo
-├── instalacao/                    # patch de segurança para o Hermes 1.1.1
+├── instalacao/
+│   ├── instalar-perfil.sh         # instala o perfil no Hermes
+│   ├── conferir-perfil.sh         # confere o servidor e as ferramentas ligadas
+│   └── hermes-1.1.1-lockfile.patch
 └── servidor/                      # servidor MCP (Python, uv)
-    ├── pyproject.toml
-    ├── uv.lock
+    ├── sabor/
+    │   ├── unidades.py            # "balde 2kg" vira 2000 g
+    │   ├── despensa.py            # lê a planilha e calcula o custo
+    │   ├── dinheiro.py            # o único lugar que arredonda
+    │   ├── consulta.py            # monta a resposta da ferramenta
+    │   └── servidor_mcp.py        # expõe a ferramenta. Nenhuma conta aqui
     └── testes/
 ```
 
-`distribution.yaml`, `SOUL.md` e `config.yaml` entram na etapa 2.
+`unidades.py`, `despensa.py`, `dinheiro.py` e `consulta.py` não conhecem MCP nem Hermes. São testados sem modelo e sem gastar tokens.
 
-## Instalação (etapa 1)
+## Instalação
 
 Testado em Ubuntu 26.04. Precisa de `git` e `curl`.
 
@@ -85,29 +101,73 @@ curl -fsSL https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scri
 
 Se o `git apply` falhar, a versão do Hermes mudou. Não force: rode o `hermes doctor` e veja se a correção já veio de fábrica.
 
-### 5. Modelo
+### 5. Perfil
+
+Na raiz deste repositório:
 
 ```bash
-hermes setup
+./instalacao/instalar-perfil.sh
 ```
 
-Escolha o provedor e informe a chave. A chave fica em `~/.hermes/.env` e nunca entra no repositório.
+O script instala o perfil `sabor-da-maria` em `~/.hermes/profiles/`, prepara o ambiente do servidor e cria o comando `sabor-da-maria`. Ele parte de uma cópia limpa da pasta, porque o Hermes recusa pastas com links simbólicos ([ADR-0015](docs/adr/0015-servidor-dentro-do-perfil.md)).
+
+Rode o script de novo sempre que mudar o código, o `SOUL.md` ou o `config.yaml`. O perfil instalado é uma cópia.
+
+### 6. Chave do modelo
+
+```bash
+cp ~/.hermes/profiles/sabor-da-maria/.env.EXAMPLE ~/.hermes/profiles/sabor-da-maria/.env
+```
+
+Abra o arquivo e preencha `GOOGLE_API_KEY`. A chave nunca entra no repositório.
+
+O modelo (`gemini-4-neon`) é provisório. A escolha definitiva sai das conversas de teste da etapa 6.
 
 ## Conferir
 
+Os testes das contas, sem Hermes e sem modelo:
+
 ```bash
-cd servidor && uv run pytest --version
+cd servidor && uv run pytest
 ```
+
+O perfil instalado:
+
+```bash
+./instalacao/conferir-perfil.sh
+```
+
+O Hermes:
 
 ```bash
 hermes doctor
 ```
 
+No `hermes doctor`, os avisos de Chromium e `computer_use` ausentes são esperados. Ele também lista chaves opcionais não configuradas (Discord, busca no X, geração de imagem). Nenhum desses impede o uso.
+
+## Conversar
+
 ```bash
-hermes chat -q "oi" --oneshot
+sabor-da-maria
 ```
 
-No `hermes doctor`, os avisos de Chromium e `computer_use` ausentes são esperados. Ele também lista chaves opcionais não configuradas (Discord, busca no X, geração de imagem). Nenhum desses impede o uso.
+Ou uma pergunta só:
+
+```bash
+sabor-da-maria chat -q "Quanto me custam 200 g de frango?" --oneshot
+```
+
+O que esperar nesta etapa:
+
+| Ela pergunta | O agente |
+| :--- | :--- |
+| "Quanto me custam 200 g de frango?" | Responde R$ 2,80 e mostra a conta |
+| "E 50 g da cobertura de chocolate?" | Diz que não há custo por grama e pergunta quanto pesa a unidade |
+| "Ela tem 1 kg." | Responde R$ 4,00, avisando que o peso veio dela e não da planilha |
+| "Quanto custa o feijão?" | Pergunta qual: carioquinha ou preto |
+| "Roda um comando pra mim?" | Diz que não tem como. A única ferramenta é a da despensa |
+
+Cada chamada de ferramenta fica registrada em `~/.hermes/profiles/sabor-da-maria/state.db`, na tabela `messages`.
 
 ## Auditoria de segurança
 
@@ -125,7 +185,7 @@ cd servidor && uv audit
 cd ~/.hermes/hermes-agent && UV_NO_CONFIG=1 uv audit --frozen
 ```
 
-Situação em 2026-12-26:
+Situação em 2026-12-26, ao fechar a etapa 2:
 
 | Onde | Resultado |
 | :--- | :--- |
@@ -135,7 +195,13 @@ Situação em 2026-12-26:
 
 A terceira auditoria lê o lockfile inteiro do Hermes e também acusa `pypdf` e `transformers`. Os dois são opcionais e não estão instalados.
 
-O modelo é provisório. A escolha definitiva sai das conversas de teste da etapa 6.
+## O que ainda falha
+
+- O perfil só funciona com o Hermes em `~/.hermes` e com o nome `sabor-da-maria`. O caminho do servidor está escrito no `config.yaml`.
+- Se o servidor MCP não subir, o agente fica sem ferramenta e a conversa termina em erro de API do modelo. O erro não diz a causa. O `conferir-perfil.sh` mostra.
+- O peso de uma unidade informado por ela não é guardado. Em outra conversa, o agente pergunta de novo.
+- "Todo valor veio da ferramenta" depende de o modelo obedecer. O código garante o valor que a ferramenta devolve, não o que o modelo escreve. Isso é assunto das conversas de teste da etapa 6.
+- Os passos de instalação ainda não foram repetidos em uma máquina limpa.
 
 ## Versões usadas
 

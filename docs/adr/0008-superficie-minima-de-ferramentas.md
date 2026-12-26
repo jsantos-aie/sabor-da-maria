@@ -19,6 +19,8 @@ Em duas camadas:
 
 O critério de pronto da etapa 2 confere isso: "o agente não consegue executar comandos no computador".
 
+> **Nota (2026-12-26):** mesmo sem o serviço instalado, o `hermes chat` sobe sozinho um processo de sessões em segundo plano, que se encerra quando fica ocioso. A configuração do perfil está detalhada no [ADR-0018](0018-so-o-servidor-na-conversa.md).
+
 ## O que custa
 
 - A busca de receitas (etapa 5) fica limitada a busca e extração de texto. Página que só carrega com JavaScript não abre.

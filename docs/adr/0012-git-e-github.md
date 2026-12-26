@@ -23,6 +23,8 @@ A entrega é um repositório. O Hermes instala um perfil a partir de uma pasta l
 - O estado local (banco, memórias) não tem cópia. Perdeu a máquina, perdeu a conversa.
 - Por padrão, o instalador do Hermes copia só `SOUL.md`, `config.yaml`, `mcp.json`, `skills/`, `cron/jobs.json` e `distribution.yaml`. `servidor/` e `dados/` não vão junto, a menos que entrem na lista `distribution_owned` do manifesto. Estar no mesmo repositório não basta para o perfil instalado achar o servidor: isso se resolve na etapa 2.
 
+> **Correção (2026-12-26):** o item acima sobre o que o instalador copia veio da documentação do Hermes. Na prática, sem `distribution_owned` ele copia a pasta inteira. O que vale está no [ADR-0015](0015-servidor-dentro-do-perfil.md).
+
 ## Mudaria quando
 
 - O servidor passar a ser usado por outro agente. Aí ele ganha repositório próprio.
