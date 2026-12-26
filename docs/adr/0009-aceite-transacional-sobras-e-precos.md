@@ -18,11 +18,11 @@ Na etapa 4 entram o aceite de pratos, a reserva do estoque, o orçamento compart
 - **Transações `BEGIN IMMEDIATE`:** `aceitar_prato` reconfere exigências e estoque via `analisar_receita`, verifica o saldo global (R8) e grava prato, reservas, compras e sobras de uma só vez. Um índice único parcial (`status = 'aceito'`) impede aceitar o mesmo prato duas vezes.
 - **Tabela `estoque_extra`:** guarda sobras de pacotes comprados (e pacotes inteiros quando `desfazer_prato(..., ja_comprou=True)`), com custo unitário médio ponderado em `Decimal`. A planilha `.xlsx` continua intacta.
 - **Desfazer seguro:** `desfazer_prato` recebe `ja_comprou` (`bool`). Com `ja_comprou=False`, verifica se alguma sobra já está reservada por outro prato aceito e, se estiver, recusa (`impedido_por_dependencia`) em vez de corromper o saldo. Com `ja_comprou=True`, marca `compras_prato.efetivada = 1` (mantendo o débito no saldo) e transfere a quantidade usada de volta para `estoque_extra`.
-- **Preços e trava de prejuízo:** `calcular_precos` devolve o mínimo (`CMV ÷ 0,90`, `ROUND_CEILING`, sem lucro) mais os 3 cenários do PRD (20%, 30% e 40%). `definir_preco` recusa preços abaixo do mínimo por padrão (`preco_abaixo_do_minimo`), exigindo `confirmar_prejuizo=True` para persistir.
+- **Preços e trava de prejuízo:** `calcular_precos` devolve o detalhamento por ingrediente (tabela `itens_prato`), o mínimo (`CMV ÷ 0,90`, `ROUND_CEILING`, sem lucro) e os 3 cenários do PRD (20%, 30% e 40%). `definir_preco` recusa preços abaixo do mínimo por padrão (`preco_abaixo_do_minimo`), exigindo `confirmar_prejuizo=True` para persistir. `consultar_cardapio` consolida pratos aceitos, preços, saldo, estoque extra e respostas da cozinha.
 
 ## O que custa
 
-- O esquema do SQLite cresce para 6 tabelas e o servidor MCP passa de 4 para 8 ferramentas.
+- O esquema do SQLite cresce para 7 tabelas (`respostas`, `pesos_unidade`, `estoque_extra`, `pratos`, `reservas_estoque`, `compras_prato` e `itens_prato`) e o servidor MCP passa de 4 para 9 ferramentas.
 - Se a Dona Maria quiser comprar algo que falta sem saber o tamanho/preço do pacote, o aceite espera essa informação (ainda não há estimativa pela web até a etapa 5).
 - Quando dois pratos compartilham a sobra de uma compra, ela precisa desfazer o dependente antes de desfazer o original (com `ja_comprou=False`).
 

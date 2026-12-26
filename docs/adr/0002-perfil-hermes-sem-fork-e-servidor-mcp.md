@@ -16,7 +16,7 @@ O projeto usa o Hermes Agent (Nous Research) sem forká-lo. As regras de negóci
 ## Decisão
 
 - **Sem fork:** o Hermes fica instalado fora do repositório; aqui vivem apenas o perfil (`distribution.yaml`, `SOUL.md`, `config.yaml`) e o servidor MCP em `servidor/`.
-- **Duas camadas no servidor:** domínio puro (`unidades.py`, `despensa.py`, `dinheiro.py`, `estado.py`, `consulta.py`, `viabilidade.py`, sem importar MCP nem Hermes) e borda fina (`servidor_mcp.py`, sem contas).
+- **Duas camadas no servidor:** domínio puro (`unidades.py`, `despensa.py`, `dinheiro.py`, `estado.py`, `consulta.py`, `viabilidade.py`, `precos.py`, `cardapio.py`, sem importar MCP nem Hermes) e borda fina (`servidor_mcp.py`, sem contas).
 - **Empacotamento dentro do perfil:** `distribution_owned` lista apenas o necessário; `config.yaml` usa `${userHome}/.hermes/profiles/sabor-da-maria/servidor`; `instalacao/instalar-perfil.sh` instala a partir de uma cópia limpa dos arquivos do Git e captura a saída de `hermes gateway status` antes do `grep -q` para parar o gateway manual antigo; `instalacao/conferir-perfil.sh` valida o resultado.
 
 ## O que custa

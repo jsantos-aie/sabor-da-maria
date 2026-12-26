@@ -194,8 +194,9 @@ Não guarda nada entre conversas, não avalia receita e não calcula CMV. A plan
 
 - `aceitar_prato`: confere tudo de novo, reserva o estoque e desconta a compra, em uma transação.
 - `desfazer_prato`: devolve estoque e saldo. Se ela já comprou, o ingrediente fica na despensa e o dinheiro não volta.
-- `calcular_precos`: CMV por porção e 3 cenários. Só para prato aceito.
+- `calcular_precos`: CMV por porção (com detalhamento por ingrediente) e 3 cenários. Só para prato aceito.
 - `definir_preco`: guarda o preço que ela escolheu.
+- `consultar_cardapio`: lista pratos aceitos, preços, saldo disponível, estoque extra e respostas da cozinha.
 
 **Pronto quando:**
 
