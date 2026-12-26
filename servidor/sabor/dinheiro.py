@@ -1,0 +1,30 @@
+"""Arredondamento e escrita de valores em reais.
+
+É o único lugar que arredonda. As contas correm com o valor exato e só a saída passa por aqui.
+"""
+
+from decimal import ROUND_HALF_UP, Decimal
+
+_CENTAVO = Decimal("0.01")
+
+
+def centavos(valor: Decimal) -> Decimal:
+    """Arredonda para centavos, com meio centavo para cima (como ela faria na calculadora)."""
+    if not isinstance(valor, Decimal):
+        raise TypeError(f"dinheiro precisa ser Decimal, e veio {type(valor).__name__}")
+    return valor.quantize(_CENTAVO, rounding=ROUND_HALF_UP)
+
+
+def em_reais(valor: Decimal) -> str:
+    """Escreve o valor como ela lê: R$ 1.234,50."""
+    inteiro, _, fracao = f"{centavos(valor):,.2f}".partition(".")
+    return f"R$ {inteiro.replace(',', '.')},{fracao}"
+
+
+def numero(valor: Decimal, casas: int = 6) -> str:
+    """Escreve um número com vírgula, sem zeros sobrando: 0.014000 vira "0,014"."""
+    limite = Decimal(1).scaleb(-casas)
+    texto = f"{valor.quantize(limite, rounding=ROUND_HALF_UP):f}"
+    if "." in texto:
+        texto = texto.rstrip("0").rstrip(".")
+    return texto.replace(".", ",")
