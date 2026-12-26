@@ -1,0 +1,22 @@
+[project]
+name = "sabor-da-maria-servidor"
+version = "0.1.0"
+description = "Servidor MCP com as regras de negócio do agente Sabor da Maria"
+requires-python = ">=3.12"
+dependencies = [
+    "mcp>=2.4.1",
+    "openpyxl>=3.1.5",
+]
+
+[tool.uv]
+# Projeto de aplicação, sem empacotamento: o código roda a partir desta pasta.
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["testes"]
+pythonpath = ["."]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
