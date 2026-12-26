@@ -153,3 +153,21 @@ def test_peso_invalido_vira_erro_no_pedido():
     resposta = consultar(PLANILHA_REAL, "cobertura de chocolate", 50, "g", peso_da_unidade_g=0)
     assert resposta["situacao"] == "erro_no_pedido"
     assert "peso" in resposta["motivo"]
+
+
+def test_peso_salvo_no_sqlite_e_usado_automaticamente_na_consulta(tmp_path):
+    from sabor.viabilidade import registrar_peso_de_unidade
+
+    banco = tmp_path / "sabor.db"
+    registrar_peso_de_unidade(PLANILHA_REAL, banco, "cobertura de chocolate", 1, "kg", "A embalagem tem 1 kg.")
+
+    resposta = consultar(PLANILHA_REAL, "cobertura de chocolate", 50, "g", banco=banco)
+    assert resposta["situacao"] == "calculado"
+    assert resposta["custo"] == "R$ 4,00"
+    assert "não está na planilha" in resposta["peso_informado"]
+    assert "A embalagem tem 1 kg." in resposta["peso_informado"]
+
+    item = consultar(PLANILHA_REAL, "cobertura de chocolate", banco=banco)["itens"][0]
+    assert "1000 g" in item["observacao"]
+    assert "A embalagem tem 1 kg." in item["observacao"]
+

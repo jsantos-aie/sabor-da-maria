@@ -1,6 +1,6 @@
 [project]
 name = "sabor-da-maria-servidor"
-version = "0.2.0"
+version = "0.3.0"
 description = "Servidor MCP com as regras de negócio do agente Sabor da Maria"
 requires-python = ">=3.12"
 dependencies = [

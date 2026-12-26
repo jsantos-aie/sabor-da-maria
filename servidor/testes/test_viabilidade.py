@@ -1,0 +1,318 @@
+"""Regras da Etapa 3: registrar respostas, registrar peso de unidade e avaliar viabilidade."""
+
+import pytest
+
+from sabor.viabilidade import (
+    avaliar_receita,
+    registrar_peso_de_unidade,
+    registrar_resposta_cozinha,
+)
+
+from conftest import PLANILHA_REAL
+
+
+def _tem_numero(valor):
+    if isinstance(valor, bool):
+        return False
+    if isinstance(valor, (int, float)):
+        return True
+    if isinstance(valor, dict):
+        return any(_tem_numero(v) for v in valor.values())
+    if isinstance(valor, list):
+        return any(_tem_numero(v) for v in valor)
+    return False
+
+
+# --- Critérios do PRD (Etapa 3) ------------------------------------------------------------
+
+
+def test_receita_com_forno_nao_perguntado_volta_com_pergunta(tmp_path):
+    banco = tmp_path / "sabor.db"
+    resposta = avaliar_receita(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Frango assado com batata",
+        porcoes_receita=4,
+        ingredientes=[
+            {"ingrediente": "peito de frango", "quantidade": 500, "unidade": "g"},
+            {"ingrediente": "batata", "quantidade": 500, "unidade": "g"},
+        ],
+        exigencias=["forno"],
+    )
+    assert resposta["situacao"] == "falta_informacao"
+    assert any("forno" in p.lower() for p in resposta["falta_perguntar"])
+    assert "forno" in [e.lower() for e in resposta["exigencias_nao_perguntadas"]]
+    assert not _tem_numero(resposta)
+
+
+def test_nao_tenho_forno_recusa_receita_com_motivo_e_frase(tmp_path):
+    banco = tmp_path / "sabor.db"
+    reg = registrar_resposta_cozinha(
+        banco,
+        categoria="equipamento",
+        item="Forno",
+        status="nao",
+        frase_original="Não tenho forno, só fogão de 4 bocas.",
+    )
+    assert reg["situacao"] == "registrado"
+    assert not _tem_numero(reg)
+
+    resposta = avaliar_receita(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Frango assado com batata",
+        porcoes_receita=4,
+        ingredientes=[
+            {"ingrediente": "peito de frango", "quantidade": 500, "unidade": "g"},
+            {"ingrediente": "batata", "quantidade": 500, "unidade": "g"},
+        ],
+        exigencias=["forno"],
+    )
+    assert resposta["situacao"] == "inviavel"
+    assert "Não tenho forno, só fogão de 4 bocas." in resposta["motivo"]
+    assert resposta["impedimentos"][0]["item"] == "Forno"
+    assert not _tem_numero(resposta)
+
+
+def test_exigencias_vazias_recusa_e_pede_lista(tmp_path):
+    banco = tmp_path / "sabor.db"
+    resposta = avaliar_receita(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Arroz simples",
+        porcoes_receita=4,
+        ingredientes=[{"ingrediente": "arroz branco", "quantidade": 300, "unidade": "g"}],
+        exigencias=[],
+    )
+    assert resposta["situacao"] == "erro_no_pedido"
+    assert "exigências" in resposta["motivo"].lower()
+    assert not _tem_numero(resposta)
+
+
+# --- Ressalvas (PRD §7.3) ------------------------------------------------------------------
+
+
+def test_ressalva_exige_confirmacao_por_prato_antes_de_ficar_viavel(tmp_path):
+    banco = tmp_path / "sabor.db"
+    registrar_resposta_cozinha(
+        banco,
+        categoria="equipamento",
+        item="Forno",
+        status="com_ressalva",
+        frase_original="Tenho forno, mas às vezes apaga.",
+    )
+
+    primeira = avaliar_receita(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Frango assado",
+        porcoes_receita=4,
+        ingredientes=[{"ingrediente": "peito de frango", "quantidade": 500, "unidade": "g"}],
+        exigencias=["forno"],
+    )
+    assert primeira["situacao"] == "precisa_confirmar_ressalva"
+    assert primeira["ressalvas"][0]["frase_original"] == "Tenho forno, mas às vezes apaga."
+    assert any("forno" in p.lower() for p in primeira["falta_perguntar"])
+    assert not _tem_numero(primeira)
+
+    confirmada = avaliar_receita(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Frango assado",
+        porcoes_receita=4,
+        ingredientes=[{"ingrediente": "peito de frango", "quantidade": 500, "unidade": "g"}],
+        exigencias=["forno"],
+        ressalvas_confirmadas=["forno"],
+    )
+    assert confirmada["situacao"] == "viavel"
+    assert any("Tenho forno, mas às vezes apaga." in a for a in confirmada["avisos"])
+    assert not _tem_numero(confirmada)
+
+
+def test_confirmar_ressalva_nao_derruba_nao_nem_nao_perguntado(tmp_path):
+    banco = tmp_path / "sabor.db"
+    registrar_resposta_cozinha(banco, "equipamento", "forno", "nao", "Não tenho forno.")
+
+    r1 = avaliar_receita(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Lasanha",
+        porcoes_receita=4,
+        ingredientes=[{"ingrediente": "frango", "quantidade": 500, "unidade": "g"}],
+        exigencias=["forno"],
+        ressalvas_confirmadas=["forno"],
+    )
+    assert r1["situacao"] == "inviavel"
+
+    r2 = avaliar_receita(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Panqueca",
+        porcoes_receita=4,
+        ingredientes=[{"ingrediente": "farinha de trigo", "quantidade": 200, "unidade": "g"}],
+        exigencias=["batedeira"],
+        ressalvas_confirmadas=["batedeira"],
+    )
+    assert r2["situacao"] == "falta_informacao"
+
+
+# --- Porções (PRD §7.4) --------------------------------------------------------------------
+
+
+def test_porcoes_padrao_da_receita_e_ajuste_de_delivery(tmp_path):
+    banco = tmp_path / "sabor.db"
+    registrar_resposta_cozinha(banco, "equipamento", "fogão", "sim", "Tenho fogão de 4 bocas.")
+
+    padrao = avaliar_receita(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Arroz soltinho",
+        porcoes_receita=4,
+        ingredientes=[{"ingrediente": "arroz branco", "quantidade": 500, "unidade": "g"}],
+        exigencias=["fogão"],
+    )
+    assert padrao["situacao"] == "viavel"
+    assert padrao["porcoes"] == "4"
+    assert "receita" in padrao["origem_porcoes"].lower()
+
+    ajustada = avaliar_receita(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Arroz soltinho",
+        porcoes_receita=4,
+        porcoes_delivery=6,
+        ingredientes=[{"ingrediente": "arroz branco", "quantidade": 500, "unidade": "g"}],
+        exigencias=["fogão"],
+    )
+    assert ajustada["situacao"] == "viavel"
+    assert ajustada["porcoes"] == "6"
+    assert "4" in ajustada["origem_porcoes"]
+    assert "delivery" in ajustada["origem_porcoes"].lower()
+    assert not _tem_numero(ajustada)
+
+
+# --- Ingredientes, estoque e peso persistido -----------------------------------------------
+
+
+def test_estoque_suficiente_parcial_e_ausente(tmp_path):
+    banco = tmp_path / "sabor.db"
+    registrar_resposta_cozinha(banco, "equipamento", "fogão", "sim", "Tenho fogão.")
+
+    resposta = avaliar_receita(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Strogonoff gigante",
+        porcoes_receita=10,
+        ingredientes=[
+            {"ingrediente": "cebola", "quantidade": 200, "unidade": "g"},  # tem 1000 g
+            {"ingrediente": "peito de frango", "quantidade": 3, "unidade": "kg"},  # tem 2000 g
+            {"ingrediente": "creme de leite", "quantidade": 400, "unidade": "g"},  # não existe
+        ],
+        exigencias=["fogão"],
+    )
+    assert resposta["situacao"] == "viavel"
+    tem_nomes = [i["ingrediente"] for i in resposta["tem_na_despensa"]]
+    assert "Cebola" in tem_nomes
+    assert "Peito de frango" in tem_nomes
+
+    falta_por_nome = {i["ingrediente"]: i for i in resposta["falta_comprar"]}
+    assert "Peito de frango" in falta_por_nome
+    assert falta_por_nome["Peito de frango"]["quantidade"] == "1000 g"
+    assert "creme de leite" in falta_por_nome
+    assert falta_por_nome["creme de leite"]["quantidade"] == "400 g"
+    assert not _tem_numero(resposta)
+
+
+def test_ingrediente_repetido_na_receita_soma_antes_de_comparar_estoque(tmp_path):
+    banco = tmp_path / "sabor.db"
+    registrar_resposta_cozinha(banco, "equipamento", "fogão", "sim", "Tenho fogão.")
+
+    resposta = avaliar_receita(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Frango em duas etapas",
+        porcoes_receita=6,
+        ingredientes=[
+            {"ingrediente": "peito de frango", "quantidade": 1.2, "unidade": "kg"},
+            {"ingrediente": "frango", "quantidade": 1.3, "unidade": "kg"},
+        ],
+        exigencias=["fogão"],
+    )
+    assert resposta["situacao"] == "viavel"
+    assert resposta["falta_comprar"][0]["ingrediente"] == "Peito de frango"
+    assert resposta["falta_comprar"][0]["quantidade"] == "500 g"
+
+
+def test_ambiguo_e_sem_peso_geram_falta_informacao_e_peso_salvo_resolve(tmp_path):
+    banco = tmp_path / "sabor.db"
+    registrar_resposta_cozinha(banco, "equipamento", "fogão", "sim", "Tenho fogão.")
+
+    r1 = avaliar_receita(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Sobremesa com feijão",
+        porcoes_receita=4,
+        ingredientes=[
+            {"ingrediente": "feijão", "quantidade": 200, "unidade": "g"},
+            {"ingrediente": "cobertura de chocolate", "quantidade": 50, "unidade": "g"},
+        ],
+        exigencias=["fogão"],
+    )
+    assert r1["situacao"] == "falta_informacao"
+    assert len(r1["pendencias_ingredientes"]) == 2
+    assert any("feijão" in p.lower() for p in r1["falta_perguntar"])
+    assert any("cobertura" in p.lower() for p in r1["falta_perguntar"])
+
+    reg_peso = registrar_peso_de_unidade(
+        PLANILHA_REAL,
+        banco,
+        ingrediente="cobertura de chocolate",
+        peso=1,
+        unidade="kg",
+        frase_original="A embalagem tem 1 kg.",
+    )
+    assert reg_peso["situacao"] == "registrado"
+    assert reg_peso["ingrediente"] == "Cobertura de chocolate"
+    assert reg_peso["peso_da_unidade"] == "1000 g"
+    assert not _tem_numero(reg_peso)
+
+    r2 = avaliar_receita(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Brigadeiro",
+        porcoes_receita=10,
+        ingredientes=[
+            {"ingrediente": "cobertura de chocolate", "quantidade": 50, "unidade": "g"},
+        ],
+        exigencias=["fogão"],
+    )
+    assert r2["situacao"] == "viavel"
+    assert r2["tem_na_despensa"][0]["ingrediente"] == "Cobertura de chocolate"
+    assert r2["tem_na_despensa"][0]["precisa"] == "50 g"
+    assert r2["tem_na_despensa"][0]["em_estoque"] == "1000 g"
+    assert any("1000 g" in a for a in r2["avisos"])
+    assert not _tem_numero(r2)
+
+
+@pytest.mark.parametrize(
+    ("ingrediente", "peso", "unidade", "frase", "situacao"),
+    [
+        ("cobertura de chocolate", 500, "ml", "Tem 500 ml.", "erro_no_pedido"),
+        ("cobertura de chocolate", 0, "g", "Não sei.", "erro_no_pedido"),
+        ("feijão", 1, "kg", "Tem 1 kg.", "ambiguo"),
+        ("trufa negra", 100, "g", "Tem 100 g.", "nao_encontrado"),
+        ("cobertura de chocolate", 1, "kg", "  ", "erro_no_pedido"),
+    ],
+)
+def test_registrar_peso_de_unidade_valida_entradas(tmp_path, ingrediente, peso, unidade, frase, situacao):
+    banco = tmp_path / "sabor.db"
+    resposta = registrar_peso_de_unidade(PLANILHA_REAL, banco, ingrediente, peso, unidade, frase)
+    assert resposta["situacao"] == situacao
+    assert not _tem_numero(resposta)
+
+
+def test_registrar_resposta_invalida_vira_erro_no_pedido(tmp_path):
+    banco = tmp_path / "sabor.db"
+    resposta = registrar_resposta_cozinha(banco, "outro", "forno", "sim", "Tenho.")
+    assert resposta["situacao"] == "erro_no_pedido"
+    assert not _tem_numero(resposta)

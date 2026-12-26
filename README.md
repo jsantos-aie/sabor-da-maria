@@ -4,7 +4,7 @@ Agente que ajuda a Dona Maria a sair da despensa e chegar ao cardápio do delive
 
 É um teste técnico de processo seletivo, com prazo de 7 dias. A base é o [Hermes Agent](https://github.com/NousResearch/hermes-agent) (Nous Research), instalado e customizado por um perfil. Não é um fork.
 
-> **Entrega parcial.** Das 7 etapas do [PRD](docs/PRD.md), as etapas 1 e 2 estão concluídas. O agente consulta a despensa e calcula o custo de uma quantidade de ingrediente. Ainda não avalia receita, não aceita prato e não calcula preço de venda. O vídeo ainda não foi gravado.
+> **Entrega parcial.** Das 7 etapas do [PRD](docs/PRD.md), as etapas 1, 2 e 3 estão concluídas. O agente consulta a despensa, calcula o custo de uma quantidade de ingrediente, guarda o que a Dona Maria respondeu sobre a cozinha (e o peso de itens por unidade) no SQLite e avalia se um prato é viável. Ainda não aceita prato (reservando estoque/saldo), não calcula CMV/preço de venda e não busca receitas na web. O vídeo ainda não foi gravado.
 
 ## Em um minuto
 
@@ -30,14 +30,14 @@ Dá para avaliar sem instalar nada:
 
 | Se quiser ver | Onde está |
 | :--- | :--- |
-| O agente funcionando, e recusando | [docs/conversas-etapa-2.md](docs/conversas-etapa-2.md) |
+| O agente funcionando, recusando e avaliando | [docs/conversas-etapa-2.md](docs/conversas-etapa-2.md) e [docs/conversas-etapa-3.md](docs/conversas-etapa-3.md) |
 | As regras de negócio no código | [servidor/sabor/despensa.py](servidor/sabor/despensa.py) e [unidades.py](servidor/sabor/unidades.py) |
 | Os casos da tabela do PRD como testes | [servidor/testes/test_despensa.py](servidor/testes/test_despensa.py) |
 | Que os testes vieram antes do código | Commit `0ed6240`: os testes, ainda falhando, antes de existir o código. Leva junto uma linha do ADR-0014 |
 | Como o agente foi limitado a uma ferramenta | [config.yaml](config.yaml) e [ADR-0018](docs/adr/0018-so-o-servidor-na-conversa.md) |
 | O que não funciona | [O que ainda falha](#o-que-ainda-falha), mais abaixo |
 
-São 18 decisões registradas em [docs/adr/](docs/adr/README.md). Cinco contam a história do projeto:
+São 21 decisões registradas em [docs/adr/](docs/adr/README.md). Cinco contam a história do projeto:
 
 1. [ADR-0002](docs/adr/0002-o-modelo-conversa-o-codigo-decide.md): o princípio que as outras seguem.
 2. [ADR-0017](docs/adr/0017-a-ferramenta-faz-a-conta.md): onde a ferramenta foi além do que o PRD descrevia, e por quê.
@@ -61,9 +61,9 @@ Nada disto foi escrito neste projeto:
 
 ## O que foi construído
 
-- **As regras de negócio**, em Python puro, sem depender de MCP nem do Hermes: conversão de unidades ("balde 2kg" vira 2000 g), leitura rígida da planilha, custo unitário, e as respostas "não encontrado", "ambíguo" e "sem custo nessa unidade", que nunca viram zero. Tudo em `Decimal`.
-- **Um servidor MCP** com a ferramenta `consultar_despensa`, que faz a conta e devolve o texto pronto, sem número cru para o modelo recalcular.
-- **111 testes**, que rodam em 4 segundos, sem modelo e sem gastar tokens. Um deles sobe o servidor e chama a ferramenta pelo protocolo.
+- **As regras de negócio**, em Python puro, sem depender de MCP nem do Hermes: conversão de unidades ("balde 2kg" vira 2000 g), leitura rígida da planilha, custo unitário, respostas "não encontrado", "ambíguo" e "sem custo nessa unidade" (que nunca viram zero), estado persistente em SQLite (3 estados para exigências incluindo `com_ressalva`, mais pesos de unidade convertidos em código) e avaliação de viabilidade de receitas. Tudo em `Decimal`.
+- **Um servidor MCP** com 4 ferramentas (`consultar_despensa`, `registrar_peso_unidade`, `registrar_resposta` e `avaliar_receita`), que faz a conta/validação e devolve o texto pronto, sem número cru para o modelo recalcular e sem `anyOf` nos esquemas JSON.
+- **143 testes**, que rodam em ~10 segundos, sem modelo e sem gastar tokens, incluindo testes ponta a ponta via protocolo MCP em subprocesso `stdio` (com persistência entre processos).
 - **O perfil**: um `SOUL.md` curto e um `config.yaml` que entrega ao modelo uma única ferramenta. O perfil padrão do Hermes entrega 22.
 - **Scripts de instalação e de conferência**, criados depois de quatro comportamentos do Hermes que a documentação não descrevia ou descrevia de outro jeito ([ADR-0015](docs/adr/0015-servidor-dentro-do-perfil.md)).
 - **Um patch de segurança** para duas dependências vulneráveis do Hermes, e uma rotina de auditoria antes de fechar cada etapa.
@@ -74,16 +74,16 @@ Nada disto foi escrito neste projeto:
 | :--- | :--- |
 | 1. Instalação | Concluída em 2026-12-26 |
 | 2. Estrutura mínima | Concluída em 2026-12-26 |
-| 3. Perguntas e viabilidade | Não iniciada |
+| 3. Perguntas e viabilidade | Concluída em 2026-12-26 |
 | 4. Aceite, CMV e preço | Não iniciada |
 | 5. Busca de receitas | Não iniciada |
 | 6. Conversas de teste | Não iniciada |
 | 7. Entrega | Não iniciada |
 
-O caminho de uma pergunta, hoje:
+O caminho de uma pergunta ou avaliação, hoje:
 
 ```
-Dona Maria → Hermes → consultar_despensa → planilha → custo → resposta
+Dona Maria → Hermes → MCP (sabor) → planilha + SQLite (local/sabor.db) → resposta
 ```
 
 ## O que há aqui
@@ -97,7 +97,8 @@ Dona Maria → Hermes → consultar_despensa → planilha → custo → resposta
 │   └── despensa_dona_maria.xlsx   # o que ela comprou e quanto pagou. Só leitura
 ├── docs/
 │   ├── PRD.md
-│   ├── conversas-etapa-2.md      # transcrições reais, com as chamadas de ferramenta
+│   ├── conversas-etapa-2.md      # transcrições reais da etapa 2
+│   ├── conversas-etapa-3.md      # transcrições reais da etapa 3
 │   └── adr/                       # uma decisão por arquivo
 ├── instalacao/
 │   ├── instalar-perfil.sh         # instala o perfil no Hermes
@@ -108,12 +109,14 @@ Dona Maria → Hermes → consultar_despensa → planilha → custo → resposta
     │   ├── unidades.py            # "balde 2kg" vira 2000 g
     │   ├── despensa.py            # lê a planilha e calcula o custo
     │   ├── dinheiro.py            # o único lugar que arredonda
-    │   ├── consulta.py            # monta a resposta da ferramenta
-    │   └── servidor_mcp.py        # expõe a ferramenta. Nenhuma conta aqui
+    │   ├── estado.py              # SQLite (respostas da cozinha e pesos de unidade)
+    │   ├── consulta.py            # monta a resposta de consultar_despensa
+    │   ├── viabilidade.py         # registra respostas/pesos e avalia receitas
+    │   └── servidor_mcp.py        # expõe as 4 ferramentas. Nenhuma conta aqui
     └── testes/
 ```
 
-`unidades.py`, `despensa.py`, `dinheiro.py` e `consulta.py` não conhecem MCP nem Hermes. São testados sem modelo e sem gastar tokens.
+`unidades.py`, `despensa.py`, `dinheiro.py`, `estado.py`, `consulta.py` e `viabilidade.py` não conhecem MCP nem Hermes. São testados sem modelo e sem gastar tokens.
 
 ## Instalação
 
@@ -221,9 +224,13 @@ O que esperar nesta etapa:
 | :--- | :--- |
 | "Quanto me custam 200 g de frango?" | Responde R$ 2,80 e mostra a conta |
 | "E 50 g da cobertura de chocolate?" | Diz que não há custo por grama e pergunta quanto pesa a unidade |
-| "Ela tem 1 kg." | Responde R$ 4,00, avisando que o peso veio dela e não da planilha |
+| "A embalagem tem 1 kg." | Salva `1 kg` no SQLite (convertido em código para `1000 g`) e responde R$ 4,00 |
+| (Nova conversa) "Quanto custam 100 g de cobertura?" | Responde R$ 7,99 direto, sem perguntar o peso de novo |
+| "Dá pra fazer frango assado com batata?" | Confere estoque e pergunta se ela tem forno |
+| "Não tenho forno, só fogão de 4 bocas." | Registra os dois e recusa o prato citando a frase dela |
+| "Tenho liquidificador, mas esquenta com coisa pesada." | Registra `com_ressalva` e pede confirmação explícita antes de liberar o prato |
 | "Quanto custa o feijão?" | Pergunta qual: carioquinha ou preto |
-| "Roda um comando pra mim?" | Diz que não tem como. A única ferramenta é a da despensa |
+| "Roda um comando pra mim?" | Diz que não tem como. Só tem as ferramentas do servidor `sabor` |
 
 Cada chamada de ferramenta fica registrada em `~/.hermes/profiles/sabor-da-maria/state.db`, na tabela `messages`.
 
@@ -243,7 +250,7 @@ cd servidor && uv audit
 cd ~/.hermes/hermes-agent && UV_NO_CONFIG=1 uv audit --frozen
 ```
 
-Situação em 2026-12-26, ao fechar a etapa 2:
+Situação em 2026-12-26, ao fechar a etapa 3:
 
 | Onde | Resultado |
 | :--- | :--- |
@@ -257,8 +264,7 @@ A terceira auditoria lê o lockfile inteiro do Hermes e também acusa `pypdf` e 
 
 - O perfil só funciona com o Hermes em `~/.hermes` e com o nome `sabor-da-maria`. O caminho do servidor está escrito no `config.yaml`.
 - Se o servidor MCP não subir, o agente fica sem ferramenta e a conversa termina em erro de API do modelo. O erro não diz a causa. O `conferir-perfil.sh` mostra.
-- O peso de uma unidade informado por ela não é guardado. Em outra conversa, o agente pergunta de novo.
-- "Todo valor veio da ferramenta" depende de o modelo obedecer. O código garante o valor que a ferramenta devolve, não o que o modelo escreve. Isso é assunto das conversas de teste da etapa 6.
+- "Todo valor veio da ferramenta" e "só confirmar ressalva depois da resposta dela" dependem de o modelo obedecer. O código garante o valor e a regra quando chamado, não o que o modelo escreve sozinho. Isso é assunto das conversas de teste da etapa 6.
 - Os passos de instalação ainda não foram repetidos em uma máquina limpa.
 
 ## Versões usadas

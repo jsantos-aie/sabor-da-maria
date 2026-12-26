@@ -25,6 +25,9 @@ O formato está em [0000-modelo.md](0000-modelo.md) e a regra de uso em [ADR-000
 | [0016](0016-arredondamento.md) | Arredondar só na saída, com meio centavo para cima | Aceita | PRD R11 |
 | [0017](0017-a-ferramenta-faz-a-conta.md) | A ferramenta faz a conta e devolve o texto pronto | Aceita | PRD §2 e Etapa 2 |
 | [0018](0018-so-o-servidor-na-conversa.md) | Na conversa, só as ferramentas do servidor do projeto | Aceita | PRD Etapa 2 |
+| [0019](0019-exigencias-com-ressalva.md) | Exigências com três estados, incluindo `com_ressalva` | Aceita | PRD §7.3 e Etapa 3 |
+| [0020](0020-porcoes-da-receita-e-do-delivery.md) | Rendimento da receita como padrão de porções, com ajuste opcional para o delivery | Aceita | PRD §7.4 e Etapa 3 |
+| [0021](0021-peso-de-unidade-no-sqlite.md) | Peso de unidade persistido no SQLite e convertido em código | Aceita | Etapa 3 e ADR-0017 |
 
 "Origem" diz de onde a decisão veio. As marcadas como **Configuração inicial** foram tomadas ao montar o ambiente e não estavam no PRD: vale revisar. O ADR-0017 amplia a ferramenta descrita no PRD: também vale revisar.
 
@@ -35,10 +38,10 @@ Ainda não são ADRs, porque não há decisão. Cada uma ganha um número quando
 | Pergunta | Onde aparece | Como decidir |
 | :--- | :--- | :--- |
 | Qual modelo usar | PRD §7.2 | Pelas conversas da etapa 6, e não por preferência. Até lá o ambiente usa `gemini-4-neon`, só para o Hermes responder |
-| Como guardar um equipamento com ressalva ("tenho forno, mas às vezes apaga") | PRD §7.3, Etapa 3 | Ao desenhar `registrar_resposta` |
-| Quantas porções por prato: o que a receita diz ou o que ela pretende vender | PRD §7.4 | Ao desenhar `avaliar_receita` e o CMV |
 
 As duas perguntas da etapa 2 (o caminho do servidor depois da instalação e o MCP com a lista de ferramentas reduzida) foram respondidas na prática: ver [ADR-0015](0015-servidor-dentro-do-perfil.md) e [ADR-0018](0018-so-o-servidor-na-conversa.md).
+
+As duas decisões abertas da etapa 3 (equipamento com ressalva e porções por prato) foram fechadas em [ADR-0019](0019-exigencias-com-ressalva.md) e [ADR-0020](0020-porcoes-da-receita-e-do-delivery.md).
 
 A data de entrega (PRD §7.1) também está em aberto, mas não é decisão de arquitetura.
 

@@ -10,6 +10,7 @@ from typing import Any
 
 from sabor.despensa import Custo, Despensa, ErroPlanilha, Item, Situacao, carregar
 from sabor.dinheiro import em_reais, em_reais_exato, numero
+from sabor.estado import Estado, PesoUnidade
 from sabor.unidades import GRAMA, UNIDADE, ErroUnidade, para_decimal
 
 _AVISO_LISTA = (
@@ -26,7 +27,7 @@ def _origem(item: Item) -> str:
     return f"{em_reais(item.preco_total)} pagos por {_quantidade(item.comprado, item.base)}"
 
 
-def _descrever(item: Item) -> dict[str, str]:
+def _descrever(item: Item, peso_salvo: PesoUnidade | None = None) -> dict[str, str]:
     descricao = {
         "ingrediente": item.nome,
         "em_estoque": _quantidade(item.estoque, item.base),
@@ -34,10 +35,16 @@ def _descrever(item: Item) -> dict[str, str]:
         "custo_unitario_vem_de": _origem(item),
     }
     if item.base == UNIDADE:
-        descricao["observacao"] = (
-            "Comprado por unidade. A planilha não diz o peso de cada unidade, "
-            "então não há custo por grama."
-        )
+        if peso_salvo is not None:
+            descricao["observacao"] = (
+                f"Comprado por unidade. A planilha não diz o peso, mas ela informou "
+                f"{_quantidade(peso_salvo.peso_g, GRAMA)} por unidade ({peso_salvo.frase_original})."
+            )
+        else:
+            descricao["observacao"] = (
+                "Comprado por unidade. A planilha não diz o peso de cada unidade, "
+                "então não há custo por grama."
+            )
     return descricao
 
 
@@ -45,7 +52,7 @@ def _erro_no_pedido(motivo: str) -> dict[str, Any]:
     return {"situacao": "erro_no_pedido", "motivo": motivo}
 
 
-def _calculado(custo: Custo) -> dict[str, Any]:
+def _calculado(custo: Custo, frase_peso: str | None = None) -> dict[str, Any]:
     item = custo.item
     peso = custo.peso_da_unidade
     total = em_reais(custo.valor)
@@ -81,10 +88,16 @@ def _calculado(custo: Custo) -> dict[str, Any]:
         "em_estoque": _quantidade(item.estoque, item.base),
     }
     if peso is not None:
-        resposta["peso_informado"] = (
-            f"{_quantidade(peso, GRAMA)} por unidade, dito por ela na conversa. "
-            "Esse peso não está na planilha."
-        )
+        if frase_peso:
+            resposta["peso_informado"] = (
+                f"{_quantidade(peso, GRAMA)} por unidade, salvo da conversa ({frase_peso}). "
+                "Esse peso não está na planilha."
+            )
+        else:
+            resposta["peso_informado"] = (
+                f"{_quantidade(peso, GRAMA)} por unidade, dito por ela na conversa. "
+                "Esse peso não está na planilha."
+            )
     if acima_do_estoque:
         resposta["aviso"] = "A quantidade pedida é maior que o estoque da planilha."
     return resposta
@@ -101,7 +114,11 @@ def _sem_valor(custo: Custo) -> dict[str, Any]:
     return resposta
 
 
-def _so_o_item(despensa: Despensa, ingrediente: str) -> dict[str, Any]:
+def _so_o_item(
+    despensa: Despensa,
+    ingrediente: str,
+    pesos_salvos: dict[str, PesoUnidade],
+) -> dict[str, Any]:
     achados = despensa.procurar(ingrediente)
     if not achados:
         return {
@@ -115,9 +132,10 @@ def _so_o_item(despensa: Despensa, ingrediente: str) -> dict[str, Any]:
             "motivo": f"{ingrediente!r} pode ser mais de um item da despensa.",
             "candidatos": nomes,
             "falta_perguntar": f"qual destes ela quer dizer: {', '.join(nomes)}",
-            "itens": [_descrever(item) for item in achados],
+            "itens": [_descrever(item, pesos_salvos.get(item.nome)) for item in achados],
         }
-    return {"situacao": "encontrado", "itens": [_descrever(achados[0])]}
+    item = achados[0]
+    return {"situacao": "encontrado", "itens": [_descrever(item, pesos_salvos.get(item.nome))]}
 
 
 def consultar(
@@ -126,10 +144,11 @@ def consultar(
     quantidade: object = None,
     unidade: str | None = None,
     peso_da_unidade_g: object = None,
+    banco: str | Path | None = None,
 ) -> dict[str, Any]:
     """Responde a uma consulta à despensa. Sempre devolve um dicionário com a chave `situacao`.
 
-    `peso_da_unidade_g` só entra quando ela disse, na conversa, quanto pesa uma unidade do item.
+    Se `banco` for informado, pesos de unidade já salvos no SQLite são usados automaticamente.
     """
     ingrediente = (ingrediente or "").strip() or None
     unidade = (unidade or "").strip() or None
@@ -150,19 +169,29 @@ def consultar(
     except OSError as erro:
         return {"situacao": "erro_na_planilha", "motivo": f"Não consegui abrir a planilha: {erro}"}
 
+    pesos_salvos = Estado(banco).listar_pesos_unidade() if banco is not None else {}
+
     if ingrediente is None:
         return {
             "situacao": "lista",
             "aviso": _AVISO_LISTA,
-            "itens": [_descrever(item) for item in despensa.itens],
+            "itens": [_descrever(item, pesos_salvos.get(item.nome)) for item in despensa.itens],
         }
     if quantidade is None:
-        return _so_o_item(despensa, ingrediente)
+        return _so_o_item(despensa, ingrediente, pesos_salvos)
 
+    frase_peso: str | None = None
     try:
         peso = None if peso_da_unidade_g is None else para_decimal(peso_da_unidade_g)
     except ValueError:
         return _erro_no_pedido(f"O peso da unidade precisa ser um número em gramas, e veio {peso_da_unidade_g!r}.")
+
+    if peso is None and pesos_salvos:
+        achados = despensa.procurar(ingrediente)
+        if len(achados) == 1 and achados[0].nome in pesos_salvos:
+            salvo = pesos_salvos[achados[0].nome]
+            peso = salvo.peso_g
+            frase_peso = salvo.frase_original
 
     try:
         custo = despensa.custo(ingrediente, para_decimal(quantidade), unidade, peso)
@@ -175,5 +204,5 @@ def consultar(
         return _erro_no_pedido(texto[:1].upper() + texto[1:])
 
     if custo.situacao is Situacao.CALCULADO:
-        return _calculado(custo)
+        return _calculado(custo, frase_peso=frase_peso)
     return _sem_valor(custo)

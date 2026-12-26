@@ -20,7 +20,8 @@ hermes profile install "$copia" --alias --force -y
 # As conversas rodam em um processo do Hermes que fica em segundo plano e guarda a configuração
 # e o estado do servidor MCP. Sem pará-lo, a próxima conversa ainda usa a versão antiga.
 # Só é parado o processo avulso; um serviço instalado (hermes gateway install) fica como está.
-if hermes gateway status 2>/dev/null | grep -q "Running manually"; then
+gateway_status="$(hermes gateway status 2>/dev/null || true)"
+if printf '%s\n' "$gateway_status" | grep -q "Running manually"; then
   hermes gateway stop
 fi
 

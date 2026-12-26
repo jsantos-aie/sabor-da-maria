@@ -7,9 +7,15 @@ from pathlib import Path
 from mcp import Client, StdioServerParameters
 
 SERVIDOR = Path(__file__).resolve().parents[1]
+FERRAMENTAS_ESPERADAS = [
+    "consultar_despensa",
+    "registrar_peso_unidade",
+    "registrar_resposta",
+    "avaliar_receita",
+]
 
 
-def _chamar(argumentos: dict, **ambiente: str) -> dict:
+def _chamar(ferramenta: str, argumentos: dict, **ambiente: str) -> dict:
     async def conversa():
         processo = StdioServerParameters(
             command=sys.executable,
@@ -20,55 +26,165 @@ def _chamar(argumentos: dict, **ambiente: str) -> dict:
         )
         async with Client(processo) as cliente:
             ferramentas = await cliente.list_tools()
-            resultado = await cliente.call_tool("consultar_despensa", argumentos)
+            resultado = await cliente.call_tool(ferramenta, argumentos)
             return [f.name for f in ferramentas.tools], resultado
 
     nomes, resultado = asyncio.run(conversa())
-    assert nomes == ["consultar_despensa"]
+    assert nomes == FERRAMENTAS_ESPERADAS
     assert not resultado.is_error
     return resultado.structured_content
 
 
-def test_frango_pelo_protocolo():
-    resposta = _chamar({"ingrediente": "frango", "quantidade": 200, "unidade": "g"})
+def _tem_any_of(obj) -> bool:
+    if isinstance(obj, dict):
+        if "anyOf" in obj:
+            return True
+        return any(_tem_any_of(v) for v in obj.values())
+    if isinstance(obj, list):
+        return any(_tem_any_of(v) for v in obj)
+    return False
+
+
+def test_frango_pelo_protocolo(tmp_path):
+    banco = str(tmp_path / "sabor.db")
+    resposta = _chamar(
+        "consultar_despensa",
+        {"ingrediente": "frango", "quantidade": 200, "unidade": "g"},
+        SABOR_BANCO=banco,
+    )
     assert resposta["situacao"] == "calculado"
     assert resposta["custo"] == "R$ 2,80"
 
 
-def test_cobertura_de_chocolate_pelo_protocolo():
-    resposta = _chamar({"ingrediente": "cobertura de chocolate", "quantidade": 50, "unidade": "g"})
+def test_cobertura_de_chocolate_pelo_protocolo(tmp_path):
+    banco = str(tmp_path / "sabor.db")
+    resposta = _chamar(
+        "consultar_despensa",
+        {"ingrediente": "cobertura de chocolate", "quantidade": 50, "unidade": "g"},
+        SABOR_BANCO=banco,
+    )
     assert resposta["situacao"] == "sem_custo_nessa_unidade"
     assert "custo" not in resposta
     assert "peso" in resposta["falta_perguntar"]
 
 
-def test_sem_argumentos_lista_a_despensa():
-    resposta = _chamar({})
+def test_peso_unidade_persiste_entre_processos_mcp(tmp_path):
+    banco = str(tmp_path / "sabor.db")
+    reg = _chamar(
+        "registrar_peso_unidade",
+        {
+            "ingrediente": "cobertura de chocolate",
+            "peso": 1,
+            "unidade": "kg",
+            "frase_original": "A embalagem tem 1 kg.",
+        },
+        SABOR_BANCO=banco,
+    )
+    assert reg["situacao"] == "registrado"
+    assert reg["peso_da_unidade"] == "1000 g"
+
+    # Segundo processo MCP: simula uma nova sessão do Hermes.
+    consulta = _chamar(
+        "consultar_despensa",
+        {"ingrediente": "cobertura de chocolate", "quantidade": 100, "unidade": "g"},
+        SABOR_BANCO=banco,
+    )
+    assert consulta["situacao"] == "calculado"
+    assert consulta["custo"] == "R$ 7,99"
+
+
+def test_fluxo_avaliar_receita_forno_e_ressalva_pelo_protocolo(tmp_path):
+    banco = str(tmp_path / "sabor.db")
+    receita = {
+        "nome_prato": "Frango assado",
+        "porcoes_receita": 4,
+        "ingredientes": [
+            {"ingrediente": "peito de frango", "quantidade": 500, "unidade": "g"},
+            {"ingrediente": "batata", "quantidade": 500, "unidade": "g"},
+        ],
+        "exigencias": ["forno"],
+    }
+
+    r1 = _chamar("avaliar_receita", receita, SABOR_BANCO=banco)
+    assert r1["situacao"] == "falta_informacao"
+
+    reg = _chamar(
+        "registrar_resposta",
+        {
+            "categoria": "equipamento",
+            "item": "forno",
+            "status": "nao",
+            "frase_original": "Não tenho forno.",
+        },
+        SABOR_BANCO=banco,
+    )
+    assert reg["situacao"] == "registrado"
+
+    r2 = _chamar("avaliar_receita", receita, SABOR_BANCO=banco)
+    assert r2["situacao"] == "inviavel"
+
+    # Atualiza para com_ressalva e testa confirmação explícita.
+    _chamar(
+        "registrar_resposta",
+        {
+            "categoria": "equipamento",
+            "item": "forno",
+            "status": "com_ressalva",
+            "frase_original": "Tenho forno, mas às vezes apaga.",
+        },
+        SABOR_BANCO=banco,
+    )
+    r3 = _chamar("avaliar_receita", receita, SABOR_BANCO=banco)
+    assert r3["situacao"] == "precisa_confirmar_ressalva"
+
+    r4 = _chamar(
+        "avaliar_receita",
+        {**receita, "ressalvas_confirmadas": ["forno"]},
+        SABOR_BANCO=banco,
+    )
+    assert r4["situacao"] == "viavel"
+
+
+def test_sem_argumentos_lista_a_despensa(tmp_path):
+    resposta = _chamar("consultar_despensa", {}, SABOR_BANCO=str(tmp_path / "sabor.db"))
     assert resposta["situacao"] == "lista"
     assert len(resposta["itens"]) == 37
 
 
 def test_planilha_em_outro_lugar_por_variavel_de_ambiente(tmp_path):
-    resposta = _chamar({}, SABOR_PLANILHA=str(tmp_path / "nao_existe.xlsx"))
+    resposta = _chamar(
+        "consultar_despensa",
+        {},
+        SABOR_PLANILHA=str(tmp_path / "nao_existe.xlsx"),
+        SABOR_BANCO=str(tmp_path / "sabor.db"),
+    )
     assert resposta["situacao"] == "erro_na_planilha"
 
 
 def test_esquema_dos_parametros_e_simples():
-    # O Gemini falhou ao montar a chamada quando os parâmetros eram "tipo ou nulo" (anyOf).
-    async def esquema():
+    # Nenhuma ferramenta expõe anyOf (tipo ou nulo) no esquema JSON.
+    async def esquemas():
         from sabor.servidor_mcp import servidor
 
         async with Client(servidor) as cliente:
-            return (await cliente.list_tools()).tools[0].input_schema
+            return (await cliente.list_tools()).tools
 
-    propriedades = asyncio.run(esquema())["properties"]
-    assert set(propriedades) == {"ingrediente", "quantidade", "unidade", "peso_da_unidade_g"}
-    for nome, definicao in propriedades.items():
-        assert "anyOf" not in definicao, nome
-        assert definicao["type"] in ("string", "number"), nome
-        assert definicao["description"], nome
+    ferramentas = asyncio.run(esquemas())
+    assert [f.name for f in ferramentas] == FERRAMENTAS_ESPERADAS
+    for ferramenta in ferramentas:
+        assert not _tem_any_of(ferramenta.input_schema), ferramenta.name
+        propriedades = ferramenta.input_schema["properties"]
+        for nome, definicao in propriedades.items():
+            assert definicao.get("description"), f"{ferramenta.name}.{nome}"
+
+    consulta_props = ferramentas[0].input_schema["properties"]
+    assert set(consulta_props) == {"ingrediente", "quantidade", "unidade"}
 
 
-def test_zero_e_vazio_querem_dizer_nao_informado():
-    resposta = _chamar({"ingrediente": "frango", "quantidade": 0, "unidade": "", "peso_da_unidade_g": 0})
+def test_zero_e_vazio_querem_dizer_nao_informado(tmp_path):
+    resposta = _chamar(
+        "consultar_despensa",
+        {"ingrediente": "frango", "quantidade": 0, "unidade": ""},
+        SABOR_BANCO=str(tmp_path / "sabor.db"),
+    )
     assert resposta["situacao"] == "encontrado"
