@@ -171,3 +171,59 @@ def test_peso_salvo_no_sqlite_e_usado_automaticamente_na_consulta(tmp_path):
     assert "1000 g" in item["observacao"]
     assert "A embalagem tem 1 kg." in item["observacao"]
 
+
+def test_consultar_enxerga_estoque_extra_depois_de_compra_efetivada(tmp_path):
+    from sabor.cardapio import aceitar_prato, desfazer_prato
+    from sabor.viabilidade import registrar_resposta_cozinha
+
+    banco = tmp_path / "sabor.db"
+    registrar_resposta_cozinha(banco, "equipamento", "fogão", "sim", "Tenho fogão.")
+    aceitar_prato(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Creme rápido",
+        porcoes_receita=2,
+        ingredientes=[{"ingrediente": "creme de leite", "quantidade": 200, "unidade": "g"}],
+        exigencias=["fogão"],
+        compras=[
+            {
+                "ingrediente": "creme de leite",
+                "quantidade_pacote": 500,
+                "unidade": "g",
+                "preco_pacote": 10.00,
+            }
+        ],
+    )
+    desfazer_prato(banco, "Creme rápido", ja_comprou=True)
+
+    achado = consultar(PLANILHA_REAL, "creme de leite", banco=banco)
+    assert achado["situacao"] == "encontrado"
+    assert achado["itens"][0]["disponivel"] == "500 g"
+
+    custo = consultar(PLANILHA_REAL, "creme de leite", 200, "g", banco=banco)
+    assert custo["situacao"] == "calculado"
+    assert custo["custo"] == "R$ 4,00"
+
+
+def test_consultar_custo_avisa_quando_passa_do_estoque_disponivel_apos_reserva(tmp_path):
+    from sabor.cardapio import aceitar_prato
+    from sabor.viabilidade import registrar_resposta_cozinha
+
+    banco = tmp_path / "sabor.db"
+    registrar_resposta_cozinha(banco, "equipamento", "fogão", "sim", "Tenho fogão.")
+    aceitar_prato(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Frango ensopado",
+        porcoes_receita=4,
+        ingredientes=[{"ingrediente": "peito de frango", "quantidade": 1500, "unidade": "g"}],
+        exigencias=["fogão"],
+    )
+
+    custo = consultar(PLANILHA_REAL, "frango", 1000, "g", banco=banco)
+    assert custo["situacao"] == "calculado"
+    assert custo["custo"] == "R$ 14,00"
+    assert custo["reservado"] == "1500 g"
+    assert custo["disponivel"] == "500 g"
+    assert "reservado" in custo["aviso"].lower()
+

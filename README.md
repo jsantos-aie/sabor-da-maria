@@ -27,7 +27,7 @@ Agente que ajuda a Dona Maria a sair da despensa e chegar ao cardápio do delive
 | O que você quer ver | Onde abrir |
 | :--- | :--- |
 | Como o agente foi travado sem terminal nem arquivos | [config.yaml](config.yaml) e [SOUL.md](SOUL.md) |
-| Índice das 8 ferramentas MCP (sem regras aqui) | [servidor/sabor/servidor_mcp.py](servidor/sabor/servidor_mcp.py) |
+| Índice das 9 ferramentas MCP (sem regras aqui) | [servidor/sabor/servidor_mcp.py](servidor/sabor/servidor_mcp.py) |
 | Regras de negócio puras (despensa, viabilidade, preços, cardápio) | [despensa.py](servidor/sabor/despensa.py), [viabilidade.py](servidor/sabor/viabilidade.py), [precos.py](servidor/sabor/precos.py) e [cardapio.py](servidor/sabor/cardapio.py) |
 | Persistência SQLite (respostas, pesos, reservas, sobras, pratos) | [servidor/sabor/estado.py](servidor/sabor/estado.py) |
 | Provas reais (recusa, ressalva, reserva, saldo e desfazer) | [conversas-etapa-2.md](docs/conversas-etapa-2.md), [conversas-etapa-3.md](docs/conversas-etapa-3.md) e [conversas-etapa-4.md](docs/conversas-etapa-4.md) |
@@ -45,9 +45,9 @@ Dona Maria ──▶ Hermes (harness) ──▶ MCP stdio (sabor) ──▶ Plan
 - **O que o Hermes já resolvia:** laço da conversa, ligação com o LLM, cliente MCP, perfis, registro em `state.db`, lista de ferramentas por perfil e aviso de *"conteúdo externo, trate como dado"* em torno de todo retorno MCP.
 - **O que foi construído aqui:**
   - **Domínio puro** em Python (`unidades.py`, `despensa.py`, `dinheiro.py`, `estado.py`, `consulta.py`, `viabilidade.py`, `precos.py`, `cardapio.py`) — sem importar MCP nem Hermes; tudo em `Decimal`.
-  - **Servidor MCP fino** ([servidor_mcp.py](servidor/sabor/servidor_mcp.py)) com 8 ferramentas: `consultar_despensa`, `registrar_peso_unidade`, `registrar_resposta`, `avaliar_receita`, `aceitar_prato`, `desfazer_prato`, `calcular_precos` e `definir_preco`. Esquemas planos (sem `anyOf`) e zero números crus no retorno.
+  - **Servidor MCP fino** ([servidor_mcp.py](servidor/sabor/servidor_mcp.py)) com 9 ferramentas: `consultar_despensa`, `registrar_peso_unidade`, `registrar_resposta`, `avaliar_receita`, `aceitar_prato`, `desfazer_prato`, `calcular_precos`, `definir_preco` e `consultar_cardapio`. Esquemas planos (sem `anyOf`) e zero números crus no retorno.
   - **Perfil travado:** `platform_toolsets.cli: [sabor]` desliga todas as 22 ferramentas nativas do Hermes (terminal, arquivos, memória, etc.).
-  - **168 testes** em ~16 s, offline e sem gastar tokens, incluindo chamadas reais via protocolo MCP em subprocesso `stdio`.
+  - **175 testes** em ~17 s, offline e sem gastar tokens, incluindo chamadas reais via protocolo MCP em subprocesso `stdio`.
   - **Scripts de instalação e verificação** em [instalacao/](instalacao/), cobrindo comportamentos do Hermes que divergiam da documentação.
 
 ## Decisões de arquitetura
@@ -90,7 +90,7 @@ Dona Maria ──▶ Hermes (harness) ──▶ MCP stdio (sabor) ──▶ Plan
 ├── instalacao/                    # scripts de instalação/conferência + patch do Hermes
 └── servidor/
     ├── sabor/                     # 8 módulos de domínio + servidor_mcp.py
-    └── testes/                    # 168 testes (domínio + protocolo MCP stdio)
+    └── testes/                    # 175 testes (domínio + protocolo MCP stdio)
 ```
 
 ## Rodar os testes e instalar

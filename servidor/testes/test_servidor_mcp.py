@@ -16,6 +16,7 @@ FERRAMENTAS_ESPERADAS = [
     "desfazer_prato",
     "calcular_precos",
     "definir_preco",
+    "consultar_cardapio",
 ]
 
 
@@ -235,6 +236,12 @@ def test_fluxo_etapa_4_aceite_precos_reserva_e_desfazer_pelo_protocolo(tmp_path)
 
     definido = _chamar("definir_preco", {"nome_prato": "Frango simples", "preco": 10.0}, SABOR_BANCO=banco)
     assert definido["situacao"] == "definido"
+
+    cardapio = _chamar("consultar_cardapio", {}, SABOR_BANCO=banco)
+    assert cardapio["situacao"] == "cardapio"
+    assert len(cardapio["pratos_aceitos"]) == 1
+    assert cardapio["saldo_disponivel"] == "R$ 80,00"
+    assert len(cardapio["cozinha"]) == 1
 
     # Segundo prato em outro processo enxerga só 500 g restantes de frango.
     p2 = _chamar(

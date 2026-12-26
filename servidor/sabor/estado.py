@@ -99,6 +99,18 @@ class CompraPrato:
     efetivada: bool
 
 
+@dataclass(frozen=True)
+class ItemPrato:
+    id: int
+    prato_id: int
+    ingrediente: str
+    origem: str
+    quantidade: Decimal
+    base: str
+    custo_unitario: Decimal
+    subtotal_exato: Decimal
+
+
 _DDL = """
 CREATE TABLE IF NOT EXISTS respostas (
     chave TEXT PRIMARY KEY,
@@ -158,6 +170,16 @@ CREATE TABLE IF NOT EXISTS compras_prato (
     preco_pacote TEXT NOT NULL,
     custo_unitario TEXT NOT NULL,
     efetivada INTEGER NOT NULL DEFAULT 0 CHECK (efetivada IN (0, 1))
+);
+CREATE TABLE IF NOT EXISTS itens_prato (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    prato_id INTEGER NOT NULL REFERENCES pratos(id) ON DELETE CASCADE,
+    ingrediente TEXT NOT NULL,
+    origem TEXT NOT NULL CHECK (origem IN ('despensa', 'extra', 'compra')),
+    quantidade TEXT NOT NULL,
+    base TEXT NOT NULL CHECK (base IN ('g', 'ml', 'un')),
+    custo_unitario TEXT NOT NULL,
+    subtotal_exato TEXT NOT NULL
 );
 """
 
@@ -602,15 +624,17 @@ class Estado:
             for linha in linhas
         )
 
-    def compras_do_prato(self, con: sqlite3.Connection, prato_id: int) -> tuple[CompraPrato, ...]:
-        linhas = con.execute(
-            """
+    def compras_do_prato(self, con: sqlite3.Connection | None, prato_id: int) -> tuple[CompraPrato, ...]:
+        sql = """
             SELECT id, prato_id, ingrediente, base, quantidade_pacote, quantidade_usada,
                    sobra, preco_pacote, custo_unitario, efetivada
             FROM compras_prato WHERE prato_id = ?
-            """,
-            (prato_id,),
-        ).fetchall()
+        """
+        if con is not None:
+            linhas = con.execute(sql, (prato_id,)).fetchall()
+        else:
+            with closing(self._conectar()) as nova_con:
+                linhas = nova_con.execute(sql, (prato_id,)).fetchall()
         return tuple(
             CompraPrato(
                 id=linha["id"],
@@ -623,6 +647,30 @@ class Estado:
                 preco_pacote=para_decimal(linha["preco_pacote"]),
                 custo_unitario=para_decimal(linha["custo_unitario"]),
                 efetivada=bool(linha["efetivada"]),
+            )
+            for linha in linhas
+        )
+
+    def itens_do_prato(self, con: sqlite3.Connection | None, prato_id: int) -> tuple[ItemPrato, ...]:
+        sql = """
+            SELECT id, prato_id, ingrediente, origem, quantidade, base, custo_unitario, subtotal_exato
+            FROM itens_prato WHERE prato_id = ? ORDER BY id
+        """
+        if con is not None:
+            linhas = con.execute(sql, (prato_id,)).fetchall()
+        else:
+            with closing(self._conectar()) as nova_con:
+                linhas = nova_con.execute(sql, (prato_id,)).fetchall()
+        return tuple(
+            ItemPrato(
+                id=linha["id"],
+                prato_id=linha["prato_id"],
+                ingrediente=linha["ingrediente"],
+                origem=linha["origem"],
+                quantidade=para_decimal(linha["quantidade"]),
+                base=linha["base"],
+                custo_unitario=para_decimal(linha["custo_unitario"]),
+                subtotal_exato=para_decimal(linha["subtotal_exato"]),
             )
             for linha in linhas
         )

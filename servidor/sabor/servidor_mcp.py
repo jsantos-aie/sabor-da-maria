@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from sabor.cardapio import (
     aceitar_prato as _aceitar_prato,
     calcular_precos as _calcular_precos,
+    consultar_cardapio as _consultar_cardapio,
     definir_preco as _definir_preco,
     desfazer_prato as _desfazer_prato,
 )
@@ -296,6 +297,12 @@ def definir_preco(
 ) -> dict[str, Any]:
     """Guarda o preço de venda escolhido pela Dona Maria. Recusa abaixo do mínimo sem confirmação explícita."""
     return _definir_preco(caminho_do_banco(), nome_prato, preco, confirmar_prejuizo)
+
+
+@servidor.tool()
+def consultar_cardapio() -> dict[str, Any]:
+    """Mostra o cardápio de lançamento: pratos aceitos, preços, saldo, estoque extra e respostas da cozinha."""
+    return _consultar_cardapio(caminho_do_banco())
 
 
 def main() -> None:
