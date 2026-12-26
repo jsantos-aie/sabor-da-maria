@@ -1,0 +1,36 @@
+# ADR-0002: Perfil do Hermes sem fork e regras em servidor MCP
+
+- **Status:** Aceita
+- **Data:** 2026-12-26
+- **Origem:** PRD §6 e etapa 2 (consolida os antigos ADRs 0003, 0004 e 0015)
+
+## Contexto
+
+O projeto usa o Hermes Agent (Nous Research) sem forká-lo. As regras de negócio precisam rodar em código determinístico, isolado do Hermes e testável sem modelo. Ao testar a instalação do perfil na prática, quatro comportamentos do Hermes divergiram da documentação:
+
+1. Sem `distribution_owned` no `distribution.yaml`, o instalador copia a pasta inteira (incluindo `.git`, testes e docs), não apenas `SOUL.md`/`config.yaml`.
+2. O instalador recusa qualquer pasta que contenha links simbólicos (como `servidor/.venv`), mesmo fora de `distribution_owned`.
+3. `${HERMES_HOME}` aponta para a pasta do perfil no `mcp test`, mas para `~/.hermes` durante a conversa (processo compartilhado entre perfis).
+4. O `hermes chat` sobe um processo de gateway em segundo plano que guarda estado e versão do servidor MCP; além disso, sob `set -o pipefail`, `hermes gateway status | grep -q "Running manually"` falhava por `SIGPIPE` e não parava o gateway antigo.
+
+## Decisão
+
+- **Sem fork:** o Hermes fica instalado fora do repositório; aqui vivem apenas o perfil (`distribution.yaml`, `SOUL.md`, `config.yaml`) e o servidor MCP em `servidor/`.
+- **Duas camadas no servidor:** domínio puro (`unidades.py`, `despensa.py`, `dinheiro.py`, `estado.py`, `consulta.py`, `viabilidade.py`, sem importar MCP nem Hermes) e borda fina (`servidor_mcp.py`, sem contas).
+- **Empacotamento dentro do perfil:** `distribution_owned` lista apenas o necessário; `config.yaml` usa `${userHome}/.hermes/profiles/sabor-da-maria/servidor`; `instalacao/instalar-perfil.sh` instala a partir de uma cópia limpa dos arquivos do Git e captura a saída de `hermes gateway status` antes do `grep -q` para parar o gateway manual antigo; `instalacao/conferir-perfil.sh` valida o resultado.
+
+## O que custa
+
+- O caminho supõe o Hermes em `~/.hermes` e o perfil chamado `sabor-da-maria`.
+- O perfil instalado é uma cópia: mudou o código ou o prompt, é preciso rodar `./instalacao/instalar-perfil.sh` de novo.
+- Se o servidor MCP não subir, o agente fica sem ferramentas e pode terminar em erro de API (`malformed_tool_call`) sem apontar a causa; o `conferir-perfil.sh` mostra.
+
+## Mudaria quando
+
+Precisar alterar o laço interno do Hermes, ou instalar perfis com nomes/pastas arbitrárias (virando pacote CLI em vez de caminho fixo no `config.yaml`).
+
+## Alternativas descartadas
+
+- **Fork do Hermes ou agente do zero:** custo desnecessário de manutenção em 7 dias de projeto.
+- **`${HERMES_HOME}` no caminho do MCP:** passa no `mcp test` e quebra na conversa real.
+- **Regras dentro de `servidor_mcp.py`:** acoplaria os testes unitários ao protocolo MCP.

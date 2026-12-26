@@ -1,7 +1,7 @@
-"""Estado persistente no SQLite (ADR-0005): respostas da Dona Maria e pesos de itens por unidade.
+"""Estado persistente no SQLite (ADR-0004): respostas da Dona Maria e pesos de itens por unidade.
 
 "Ninguém perguntou" (linha ausente) é diferente de "não tem" (status = 'nao').
-Valores decimais são gravados como TEXT, nunca REAL/float (ADR-0007).
+Valores decimais são gravados como TEXT, nunca REAL/float (ADR-0005).
 """
 
 import sqlite3

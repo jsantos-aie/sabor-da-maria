@@ -19,7 +19,7 @@ tools:
   tool_search:
     enabled: off
 
-# Segunda trava: estas ficam desligadas mesmo que alguém as coloque na lista acima (ADR-0008).
+# Segunda trava: estas ficam desligadas mesmo que alguém as coloque na lista acima (ADR-0003).
 agent:
   disabled_toolsets:
     - terminal
@@ -34,7 +34,7 @@ mcp_servers:
   sabor:
     # O servidor vai junto com o perfil instalado. O caminho usa ${userHome} e o nome do perfil,
     # e não ${HERMES_HOME}: a conversa roda em um processo do Hermes compartilhado entre perfis,
-    # onde HERMES_HOME aponta para ~/.hermes, e não para a pasta deste perfil (ADR-0015).
+    # onde HERMES_HOME aponta para ~/.hermes, e não para a pasta deste perfil (ADR-0002).
     command: "uv"
     args:
       - "run"

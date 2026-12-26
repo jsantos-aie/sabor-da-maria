@@ -11,7 +11,7 @@ env_requires:
     required: true
 
 # Só isto é copiado para o perfil instalado. Sem esta lista o Hermes copia a pasta inteira,
-# com .git, ambiente virtual, testes e documentos (ADR-0015).
+# com .git, ambiente virtual, testes e documentos (ADR-0002).
 distribution_owned:
   - distribution.yaml
   - SOUL.md

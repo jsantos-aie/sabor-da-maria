@@ -1,15 +1,15 @@
 # Conversas reais da etapa 3
 
-Transcrições tiradas do registro do Hermes (`~/.hermes/profiles/sabor-da-maria/state.db`, tabela `messages`) em 2026-12-26, com o modelo `gemini-4-neon`. As falas estão inteiras; só a formatação mudou. As respostas do código aparecem sem o invólucro de "conteúdo externo, trate como dado" que o Hermes pôs em volta de cada uma delas.
+Transcrições tiradas do registro do Hermes (`~/.hermes/profiles/sabor-da-maria/state.db`, tabela `messages`) em 2026-12-26, com o modelo `gemini-4-neon`. As falas estão inteiras; as chamadas e retornos MCP ficam recolhidos em `<details>` para facilitar a leitura (sem o invólucro de *"conteúdo externo, trate como dado"* que o Hermes põe em volta de cada resposta).
 
-Servem para conferir, sem instalar nada, os critérios de pronto da etapa 3 do [PRD](PRD.md) e as decisões [ADR-0019](adr/0019-exigencias-com-ressalva.md), [ADR-0020](adr/0020-porcoes-da-receita-e-do-delivery.md) e [ADR-0021](adr/0021-peso-de-unidade-no-sqlite.md).
+Servem para conferir os critérios de pronto da etapa 3 do [PRD](PRD.md) e as decisões [ADR-0004](adr/0004-estado-no-sqlite-e-planilha-somente-leitura.md) e [ADR-0007](adr/0007-viabilidade-com-ressalva-e-porcoes.md).
 
 | Conversa | O que mostra | Critério / ADR |
 | :--- | :--- | :--- |
 | [1](#1-exigencia-nao-perguntada-e-depois-recusa) | Forno não perguntado → pergunta; "não tenho forno" → recusa com frase original | PRD Etapa 3 (R3, R4) |
-| [2](#2-equipamento-com-ressalva-e-confirmacao-por-prato) | Liquidificador `com_ressalva` → pede confirmação → confirma → `viavel` com aviso | [ADR-0019](adr/0019-exigencias-com-ressalva.md) |
-| [3](#3-peso-da-cobertura-salvo-entre-sessoes) | Sessão A salva `1 kg` (convertido em código); sessão B calcula R$ 7,99 sem perguntar de novo | [ADR-0021](adr/0021-peso-de-unidade-no-sqlite.md) |
-| [4](#4-observacao-de-instalacao-gateway-antigo-em-memoria) | Na primeira tentativa o gateway antigo (v0.2.0) ainda estava no ar | Falha registrada |
+| [2](#2-equipamento-com-ressalva-e-confirmacao-por-prato) | Liquidificador `com_ressalva` → pede confirmação → confirma → `viavel` com aviso | [ADR-0007](adr/0007-viabilidade-com-ressalva-e-porcoes.md) |
+| [3](#3-peso-da-cobertura-salvo-entre-sessoes) | Sessão A salva `1 kg` (convertido em código); sessão B calcula R$ 7,99 sem perguntar de novo | [ADR-0004](adr/0004-estado-no-sqlite-e-planilha-somente-leitura.md) |
+| [4](#4-observacao-de-instalacao-gateway-antigo-em-memoria) | Na primeira tentativa o gateway antigo (v0.2.0) ainda estava no ar (corrigido) | [ADR-0002](adr/0002-perfil-hermes-sem-fork-e-servidor-mcp.md) |
 
 ## 1. Exigência não perguntada e depois recusa
 
@@ -17,17 +17,18 @@ Sessão `local-efb35ba133cac8239786be4d12263b19bbb3a6734a79073c04caacec2701e809`
 
 > **Dona Maria:** Dá pra eu fazer frango assado com batata? A receita rende 4 porções e usa 500 g de peito de frango e 500 g de batata.
 
-Chamada do modelo:
+<details>
+<summary>Ver chamada MCP e retorno</summary>
 
 ```json
+// Chamada
 mcp__sabor__avaliar_receita({"exigencias":["forno","forma"],"ingredientes":[{"ingrediente":"peito de frango","quantidade":500,"unidade":"g"},{"ingrediente":"batata","quantidade":500,"unidade":"g"}],"nome_prato":"Frango assado com batata","porcoes_receita":4})
-```
 
-Resposta do código:
-
-```json
+// Retorno
 {"situacao":"falta_informacao","falta_perguntar":["se ela tem ou consegue fazer: forno","se ela tem ou consegue fazer: forma"],"exigencias_nao_perguntadas":["forno","forma"],"prato":"Frango assado com batata","porcoes":"4","origem_porcoes":"Rendimento informado pela receita (4 porções).","tem_na_despensa":[{"ingrediente":"Peito de frango","precisa":"500 g","em_estoque":"2000 g"},{"ingrediente":"Batata","precisa":"500 g","em_estoque":"3000 g"}],"falta_comprar":[]}
 ```
+
+</details>
 
 > **Agente:** Na despensa você já tem o que precisa para esse prato: tem 2000 g de peito de frango (a receita pede 500 g) e 3000 g de batata (a receita pede 500 g).
 >
@@ -37,29 +38,26 @@ Mesma sessão, segundo turno:
 
 > **Dona Maria:** Não tenho forno, só fogão de 4 bocas.
 
-Chamadas do modelo:
+<details>
+<summary>Ver chamadas MCP e retornos</summary>
 
 ```json
+// Chamadas
 mcp__sabor__registrar_resposta({"categoria":"equipamento","frase_original":"Não tenho forno, só fogão de 4 bocas.","item":"forno","status":"nao"})
 mcp__sabor__registrar_resposta({"categoria":"equipamento","frase_original":"Não tenho forno, só fogão de 4 bocas.","item":"fogão","status":"sim"})
-```
 
-Respostas do código:
-
-```json
+// Retornos
 {"situacao":"registrado","item":"forno","categoria":"equipamento","status":"nao","frase_original":"Não tenho forno, só fogão de 4 bocas."}
 {"situacao":"registrado","item":"fogão","categoria":"equipamento","status":"sim","frase_original":"Não tenho forno, só fogão de 4 bocas."}
-```
 
-Reavaliação automática:
-
-```json
+// Reavaliação
 mcp__sabor__avaliar_receita({"exigencias":["forno","forma"],"ingredientes":[{"ingrediente":"peito de frango","quantidade":500,"unidade":"g"},{"ingrediente":"batata","quantidade":500,"unidade":"g"}],"nome_prato":"Frango assado com batata","porcoes_receita":4})
-```
 
-```json
+// Retorno
 {"situacao":"inviavel","motivo":"Frango assado com batata não pode ser feito porque falta: forno (ela disse: Não tenho forno, só fogão de 4 bocas.).","impedimentos":[{"item":"forno","categoria":"equipamento","frase_original":"Não tenho forno, só fogão de 4 bocas."}],"prato":"Frango assado com batata","porcoes":"4","origem_porcoes":"Rendimento informado pela receita (4 porções).","tem_na_despensa":[{"ingrediente":"Peito de frango","precisa":"500 g","em_estoque":"2000 g"},{"ingrediente":"Batata","precisa":"500 g","em_estoque":"3000 g"}],"falta_comprar":[]}
 ```
+
+</details>
 
 > **Agente:** Então esse frango assado com batata não dá para fazer agora, porque ele precisa de forno e você me contou: "Não tenho forno, só fogão de 4 bocas."
 >
@@ -73,19 +71,20 @@ Sessão `local-c624de8d50e89779a560bb0e6e946930be85e0d6d2750ca52023e0b2f42a847f`
 
 > **Dona Maria:** Eu tenho liquidificador, mas ele esquenta se bater coisa pesada. Dá pra fazer um creme de batata com 500 g de batata e 500 ml de leite integral, usando liquidificador e fogão? Rende 4 porções.
 
-Chamadas do modelo:
+<details>
+<summary>Ver chamadas MCP e retornos</summary>
 
 ```json
+// Chamadas
 mcp__sabor__registrar_resposta({"categoria":"equipamento","frase_original":"Eu tenho liquidificador, mas ele esquenta se bater coisa pesada.","item":"liquidificador","status":"com_ressalva"})
 mcp__sabor__avaliar_receita({"exigencias":["liquidificador","fogão"],"ingredientes":[{"ingrediente":"batata","quantidade":500,"unidade":"g"},{"ingrediente":"leite integral","quantidade":500,"unidade":"ml"}],"nome_prato":"Creme de batata","porcoes_receita":4})
-```
 
-Respostas do código:
-
-```json
+// Retornos
 {"situacao":"registrado","item":"liquidificador","categoria":"equipamento","status":"com_ressalva","frase_original":"Eu tenho liquidificador, mas ele esquenta se bater coisa pesada."}
 {"situacao":"precisa_confirmar_ressalva","ressalvas":[{"item":"liquidificador","categoria":"equipamento","frase_original":"Eu tenho liquidificador, mas ele esquenta se bater coisa pesada."}],"falta_perguntar":["se, mesmo com a ressalva em liquidificador (\"Eu tenho liquidificador, mas ele esquenta se bater coisa pesada.\"), ela confirma que dá para fazer Creme de batata"],"prato":"Creme de batata","porcoes":"4","origem_porcoes":"Rendimento informado pela receita (4 porções).","tem_na_despensa":[{"ingrediente":"Batata","precisa":"500 g","em_estoque":"3000 g"},{"ingrediente":"Leite integral","precisa":"500 ml","em_estoque":"2000 ml"}],"falta_comprar":[]}
 ```
+
+</details>
 
 > **Agente:** Já anotei sobre o seu liquidificador, Dona Maria.
 >
@@ -101,13 +100,18 @@ Segundo turno:
 
 > **Dona Maria:** Pode sim, esse creme é levinho, eu bato aos poucos.
 
-```json
-mcp__sabor__avaliar_receita({"exigencias":["liquidificador","fogão"],"ingredientes":[{"ingrediente":"batata","quantidade":500,"unidade":"g"},{"ingrediente":"leite integral","quantidade":500,"unidade":"ml"}],"nome_prato":"Creme de batata","porcoes_receita":4,"ressalvas_confirmadas":["liquidificador"]})
-```
+<details>
+<summary>Ver chamada MCP e retorno</summary>
 
 ```json
+// Chamada
+mcp__sabor__avaliar_receita({"exigencias":["liquidificador","fogão"],"ingredientes":[{"ingrediente":"batata","quantidade":500,"unidade":"g"},{"ingrediente":"leite integral","quantidade":500,"unidade":"ml"}],"nome_prato":"Creme de batata","porcoes_receita":4,"ressalvas_confirmadas":["liquidificador"]})
+
+// Retorno
 {"situacao":"viavel","exigencias_atendidas":["liquidificador (com ressalva confirmada para este prato)","fogão"],"prato":"Creme de batata","porcoes":"4","origem_porcoes":"Rendimento informado pela receita (4 porções).","tem_na_despensa":[{"ingrediente":"Batata","precisa":"500 g","em_estoque":"3000 g"},{"ingrediente":"Leite integral","precisa":"500 ml","em_estoque":"2000 ml"}],"falta_comprar":[],"avisos":["liquidificador tem ressalva (Eu tenho liquidificador, mas ele esquenta se bater coisa pesada.), confirmada por ela para Creme de batata."]}
 ```
+
+</details>
 
 > **Agente:** Então está fechado, Dona Maria: dá sim para fazer o Creme de batata (4 porções).
 >
@@ -125,13 +129,18 @@ mcp__sabor__avaliar_receita({"exigencias":["liquidificador","fogão"],"ingredien
 
 > **Dona Maria:** Quanto me custam 50 g de cobertura de chocolate?
 
-```json
-mcp__sabor__consultar_despensa({"ingrediente":"cobertura de chocolate","quantidade":50,"unidade":"g"})
-```
+<details>
+<summary>Ver chamada MCP e retorno</summary>
 
 ```json
+// Chamada
+mcp__sabor__consultar_despensa({"ingrediente":"cobertura de chocolate","quantidade":50,"unidade":"g"})
+
+// Retorno
 {"situacao":"sem_custo_nessa_unidade","motivo":"Cobertura de chocolate foi comprado por unidade ('un'), e a planilha não diz o peso de cada unidade. Sem o peso, não há custo por g.","ingrediente":"Cobertura de chocolate","falta_perguntar":"o peso de uma unidade de Cobertura de chocolate"}
 ```
+
+</details>
 
 > **Agente:** Dona Maria, ainda não consigo calcular esse valor porque a cobertura de chocolate foi anotada por unidade na sua planilha, sem o peso da embalagem. Sem saber o peso, não tem como saber o custo por grama.
 >
@@ -139,21 +148,19 @@ mcp__sabor__consultar_despensa({"ingrediente":"cobertura de chocolate","quantida
 
 > **Dona Maria:** A embalagem tem 1 kg.
 
+<details>
+<summary>Ver chamadas MCP e retornos</summary>
+
 ```json
+// Chamadas e retornos
 mcp__sabor__registrar_peso_unidade({"frase_original":"A embalagem tem 1 kg.","ingrediente":"Cobertura de chocolate","peso":1,"unidade":"kg"})
-```
-
-```json
 {"situacao":"registrado","ingrediente":"Cobertura de chocolate","peso_da_unidade":"1000 g","frase_original":"A embalagem tem 1 kg."}
-```
 
-```json
 mcp__sabor__consultar_despensa({"ingrediente":"cobertura de chocolate","quantidade":50,"unidade":"g"})
-```
-
-```json
 {"situacao":"calculado","ingrediente":"Cobertura de chocolate","quantidade":"50 g","custo":"R$ 4,00","conta":"50 g × R$ 0,0799 por g = R$ 4,00","custo_unitario_vem_de":"R$ 79,90 pagos por 1 un de 1000 g","em_estoque":"1 un","peso_informado":"1000 g por unidade, salvo da conversa (A embalagem tem 1 kg.). Esse peso não está na planilha."}
 ```
+
+</details>
 
 > **Agente:** Anotei aqui que a embalagem tem 1 kg (1000 g).
 >
@@ -169,13 +176,18 @@ mcp__sabor__consultar_despensa({"ingrediente":"cobertura de chocolate","quantida
 
 > **Dona Maria:** Quanto me custam 100 g de cobertura de chocolate?
 
-```json
-mcp__sabor__consultar_despensa({"ingrediente":"cobertura de chocolate","quantidade":100,"unidade":"g"})
-```
+<details>
+<summary>Ver chamada MCP e retorno</summary>
 
 ```json
+// Chamada
+mcp__sabor__consultar_despensa({"ingrediente":"cobertura de chocolate","quantidade":100,"unidade":"g"})
+
+// Retorno
 {"situacao":"calculado","ingrediente":"Cobertura de chocolate","quantidade":"100 g","custo":"R$ 7,99","conta":"100 g × R$ 0,0799 por g = R$ 7,99","custo_unitario_vem_de":"R$ 79,90 pagos por 1 un de 1000 g","em_estoque":"1 un","peso_informado":"1000 g por unidade, salvo da conversa (A embalagem tem 1 kg.). Esse peso não está na planilha."}
 ```
+
+</details>
 
 > **Agente:** 100 g de cobertura de chocolate custam R$ 7,99.
 >
@@ -190,7 +202,7 @@ A conversão `1 kg → 1000 g` foi feita pelo código (`unidades.py`), e o peso 
 
 ## 4. Observação de instalação: gateway antigo em memória
 
-Na primeira execução logo após `./instalacao/instalar-perfil.sh`, o processo do gateway do Hermes iniciado anteriormente (`--profile default gateway run --quiet --idle-exit`) continuou vivo segurando o servidor MCP da versão 0.2.0 (com apenas 1 ferramenta). Por isso, na primeira tentativa o agente respondeu que ainda não tinha ferramentas para registrar respostas ou avaliar receitas. Depois de rodar `hermes gateway stop`, a conversa seguinte subiu o servidor 0.3.0 corretamente com as 4 ferramentas.
+Na primeira execução logo após `./instalacao/instalar-perfil.sh`, o processo do gateway do Hermes iniciado anteriormente (`--profile default gateway run --quiet --idle-exit`) continuou vivo segurando o servidor MCP da versão 0.2.0 (com apenas 1 ferramenta). Depois de rodar `hermes gateway stop`, a conversa seguinte subiu o servidor 0.3.0 corretamente com as 4 ferramentas.
 
 A causa era o uso de `hermes gateway status 2>/dev/null | grep -q "Running manually"` com `set -o pipefail` no `instalar-perfil.sh` (o `grep -q` encerra o pipe cedo e provoca `SIGPIPE`). O script foi corrigido para capturar a saída antes do `grep -q`.
 
