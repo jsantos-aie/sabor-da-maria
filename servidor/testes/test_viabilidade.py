@@ -375,3 +375,73 @@ def test_mesmo_item_por_peso_misturando_g_e_un_soma_em_gramas(tmp_path):
     assert resposta["tem_na_despensa"][0]["em_estoque"] == "1000 g"
     assert resposta["falta_comprar"] == []
     assert not _tem_numero(resposta)
+
+
+def test_ingrediente_ausente_repetido_e_somado_em_falta_comprar(tmp_path):
+    banco = tmp_path / "sabor.db"
+    registrar_resposta_cozinha(banco, "equipamento", "fogão", "sim", "Tenho fogão.")
+
+    resposta = avaliar_receita(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Molho branco especial",
+        porcoes_receita=4,
+        ingredientes=[
+            {"ingrediente": "creme de leite", "quantidade": 200, "unidade": "g"},
+            {"ingrediente": "Creme de Leite", "quantidade": 100, "unidade": "g"},
+            {"ingrediente": "creme de leite", "quantidade": 100, "unidade": "ml"},
+        ],
+        exigencias=["fogão"],
+    )
+    assert resposta["situacao"] == "viavel"
+    faltantes = resposta["falta_comprar"]
+    assert len(faltantes) == 2
+    assert {f["quantidade"] for f in faltantes} == {"300 g", "100 ml"}
+    assert not _tem_numero(resposta)
+
+
+def test_registrar_peso_de_unidade_recusa_item_de_volume(tmp_path):
+    banco = tmp_path / "sabor.db"
+    resposta = registrar_peso_de_unidade(
+        PLANILHA_REAL,
+        banco,
+        ingrediente="leite integral",
+        peso=1,
+        unidade="kg",
+        frase_original="A caixa tem 1 kg.",
+    )
+    assert resposta["situacao"] == "erro_no_pedido"
+    assert "volume" in resposta["motivo"].lower()
+    assert not _tem_numero(resposta)
+
+
+def test_analisar_receita_retorna_decimais_exatos_e_respeita_reservas(tmp_path):
+    from decimal import Decimal
+
+    from sabor.viabilidade import analisar_receita
+
+    banco = tmp_path / "sabor.db"
+    registrar_resposta_cozinha(banco, "equipamento", "fogão", "sim", "Tenho fogão.")
+
+    analise = analisar_receita(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Frango desfiado",
+        porcoes_receita=4,
+        ingredientes=[{"ingrediente": "peito de frango", "quantidade": 500, "unidade": "g"}],
+        exigencias=["fogão"],
+        reservas_por_item={"Peito de frango": Decimal("1700")},
+    )
+    assert analise.situacao == "viavel"
+    assert analise.porcoes_efetivas == Decimal("4")
+    assert len(analise.na_despensa) == 1
+    item = analise.na_despensa[0]
+    assert item.ingrediente == "Peito de frango"
+    assert item.em_estoque == Decimal("300")
+    assert item.precisa == Decimal("500")
+    assert item.usar_da_despensa == Decimal("300")
+    assert item.usar_na_base_item == Decimal("300")
+    assert len(analise.falta_comprar) == 1
+    assert analise.falta_comprar[0].ingrediente == "Peito de frango"
+    assert analise.falta_comprar[0].quantidade == Decimal("200")
+    assert analise.falta_comprar[0].base == "g"

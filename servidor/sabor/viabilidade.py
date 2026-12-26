@@ -5,17 +5,62 @@ Regras do PRD que moram aqui:
   R3: um prato só é viável com todas as exigências da receita respondidas.
   R4: "ninguém perguntou" é diferente de "não tem"; os dois impedem o aceite.
 
-Nenhum valor sai como número cru (int/float): todo texto sai pronto para o modelo repetir.
+`analisar_receita` devolve dataclasses com `Decimal` exatos (para reuso na Etapa 4).
+As funções públicas de resposta devolvem apenas texto pronto — zero números crus (int/float).
 """
 
+from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from sabor.despensa import ErroPlanilha, Situacao, carregar
+from sabor.despensa import ErroPlanilha, Item, Situacao, carregar
 from sabor.dinheiro import numero
-from sabor.estado import Estado, PesoUnidade, StatusResposta, normalizar_chave
-from sabor.unidades import GRAMA, UNIDADE, ErroUnidade, interpretar_unidade, para_decimal
+from sabor.estado import Estado, PesoUnidade, Resposta, StatusResposta, normalizar_chave
+from sabor.unidades import GRAMA, MILILITRO, UNIDADE, ErroUnidade, interpretar_unidade, para_decimal
+
+
+class ErroPedido(ValueError):
+    """Entrada inválida em uma avaliação de receita."""
+
+
+@dataclass(frozen=True)
+class ItemNaDespensa:
+    ingrediente: str
+    item: Item
+    base_comparacao: str
+    precisa: Decimal
+    em_estoque: Decimal
+    usar_da_despensa: Decimal
+    usar_na_base_item: Decimal
+    peso_salvo: PesoUnidade | None = None
+
+
+@dataclass(frozen=True)
+class ItemFaltante:
+    ingrediente: str
+    base: str
+    quantidade: Decimal
+    motivo: str
+    item_despensa: Item | None = None
+
+
+@dataclass(frozen=True)
+class AnaliseReceita:
+    situacao: str
+    prato: str
+    porcoes_receita: Decimal
+    porcoes_delivery: Decimal | None
+    porcoes_efetivas: Decimal
+    impedimentos: tuple[Resposta, ...]
+    nao_perguntadas: tuple[str, ...]
+    ressalvas_pendentes: tuple[Resposta, ...]
+    ressalvas_confirmadas: tuple[Resposta, ...]
+    exigencias_atendidas: tuple[Resposta, ...]
+    pendencias_ingredientes: tuple[dict[str, Any], ...]
+    na_despensa: tuple[ItemNaDespensa, ...]
+    falta_comprar: tuple[ItemFaltante, ...]
+    pesos_usados: tuple[PesoUnidade, ...]
 
 
 def _erro_no_pedido(motivo: str) -> dict[str, Any]:
@@ -113,6 +158,12 @@ def registrar_peso_de_unidade(
         }
 
     item = achados[0]
+    if item.base == MILILITRO:
+        return _erro_no_pedido(
+            f"{item.nome} foi comprado por volume ({item.unidade_original!r}), "
+            "então peso por unidade não se aplica."
+        )
+
     peso_g = peso_dec * medida.fator
     salvo = Estado(banco).registrar_peso_unidade(item.nome, peso_g, frase)
     return {
@@ -135,7 +186,7 @@ def _origem_porcoes(porcoes_receita: Decimal, porcoes_delivery: Decimal | None) 
     )
 
 
-def avaliar_receita(
+def analisar_receita(
     planilha: str | Path,
     banco: str | Path,
     nome_prato: str,
@@ -144,16 +195,20 @@ def avaliar_receita(
     exigencias: list[str],
     porcoes_delivery: object = None,
     ressalvas_confirmadas: list[str] | None = None,
-) -> dict[str, Any]:
-    """Avalia se a Dona Maria consegue fazer um prato, o que falta comprar e o que falta perguntar."""
+    reservas_por_item: dict[str, Decimal] | None = None,
+) -> AnaliseReceita:
+    """Analisa uma receita em domínio puro, devolvendo `Decimal` exatos e status estruturado.
+
+    `reservas_por_item` desconta quantidades já reservadas por outros pratos (na base de cada item).
+    """
     prato = (nome_prato or "").strip()
     if not prato:
-        return _erro_no_pedido("Informe o nome do prato.")
+        raise ErroPedido("Informe o nome do prato.")
 
     try:
         rec_porcoes = _inteiro_positivo(porcoes_receita, "porcoes_receita")
     except ValueError as erro:
-        return _erro_no_pedido(str(erro))
+        raise ErroPedido(str(erro)) from None
 
     if porcoes_delivery in (None, "", 0):
         del_porcoes = None
@@ -161,10 +216,10 @@ def avaliar_receita(
         try:
             del_porcoes = _inteiro_positivo(porcoes_delivery, "porcoes_delivery")
         except ValueError as erro:
-            return _erro_no_pedido(str(erro))
+            raise ErroPedido(str(erro)) from None
 
     if not ingredientes:
-        return _erro_no_pedido("Informe a lista de ingredientes da receita.")
+        raise ErroPedido("Informe a lista de ingredientes da receita.")
 
     exigencias_limpas: list[tuple[str, str]] = []
     vistas: set[str] = set()
@@ -178,19 +233,14 @@ def avaliar_receita(
             exigencias_limpas.append((chave, rotulo))
 
     if not exigencias_limpas:
-        return _erro_no_pedido(
+        raise ErroPedido(
             "Informe a lista de exigências da receita (equipamentos, técnicas e condições de operação). "
             "Sem conferir as exigências, o prato não pode ser avaliado."
         )
 
-    try:
-        despensa = carregar(planilha)
-    except (ErroPlanilha, ErroUnidade) as erro:
-        return {"situacao": "erro_na_planilha", "motivo": str(erro)}
-    except OSError as erro:
-        return {"situacao": "erro_na_planilha", "motivo": f"Não consegui abrir a planilha: {erro}"}
-
+    despensa = carregar(planilha)
     estado = Estado(banco)
+    reservas = reservas_por_item or {}
     confirmadas_set = {
         normalizar_chave(str(item))
         for item in (ressalvas_confirmadas or [])
@@ -198,47 +248,29 @@ def avaliar_receita(
     }
 
     # --- 1. Conferência das exigências (R3, R4 e ressalvas) ---
-    impedimentos: list[dict[str, str]] = []
+    impedimentos: list[Resposta] = []
     nao_perguntadas: list[str] = []
-    ressalvas_pendentes: list[dict[str, str]] = []
-    exigencias_atendidas: list[str] = []
-    avisos: list[str] = []
+    ressalvas_pendentes: list[Resposta] = []
+    ressalvas_ok: list[Resposta] = []
+    exigencias_atendidas: list[Resposta] = []
 
     for chave, rotulo in exigencias_limpas:
         resposta = estado.buscar_resposta(rotulo)
         if resposta is None:
             nao_perguntadas.append(rotulo)
         elif resposta.status is StatusResposta.NAO:
-            impedimentos.append(
-                {
-                    "item": resposta.rotulo,
-                    "categoria": resposta.categoria.value,
-                    "frase_original": resposta.frase_original,
-                }
-            )
+            impedimentos.append(resposta)
         elif resposta.status is StatusResposta.COM_RESSALVA:
             if chave in confirmadas_set:
-                exigencias_atendidas.append(f"{resposta.rotulo} (com ressalva confirmada para este prato)")
-                avisos.append(
-                    f"{resposta.rotulo} tem ressalva ({resposta.frase_original}), confirmada por ela para {prato}."
-                )
+                ressalvas_ok.append(resposta)
             else:
-                ressalvas_pendentes.append(
-                    {
-                        "item": resposta.rotulo,
-                        "categoria": resposta.categoria.value,
-                        "frase_original": resposta.frase_original,
-                    }
-                )
+                ressalvas_pendentes.append(resposta)
         else:
-            exigencias_atendidas.append(resposta.rotulo)
+            exigencias_atendidas.append(resposta)
 
     # --- 2. Conferência dos ingredientes e estoque ---
-    tem_na_despensa: list[dict[str, str]] = []
-    falta_comprar: list[dict[str, str]] = []
+    ausentes_agrupados: dict[tuple[str, str], dict[str, Any]] = {}
     pendencias_ingredientes: list[dict[str, Any]] = []
-
-    # Acumula quantidades por item da despensa para somar repetidos antes de comparar estoque.
     agrupados: dict[str, dict[str, Any]] = {}
     pesos_usados: dict[str, PesoUnidade] = {}
 
@@ -247,28 +279,33 @@ def avaliar_receita(
         qtd_bruta = entrada.get("quantidade")
         un_bruta = str(entrada.get("unidade") or "").strip()
         if not nome_pedido or not un_bruta:
-            return _erro_no_pedido("Cada ingrediente precisa ter nome, quantidade e unidade.")
+            raise ErroPedido("Cada ingrediente precisa ter nome, quantidade e unidade.")
         try:
             qtd_dec = para_decimal(qtd_bruta)
         except ValueError:
-            return _erro_no_pedido(f"A quantidade de {nome_pedido!r} precisa ser um número, e veio {qtd_bruta!r}.")
+            raise ErroPedido(
+                f"A quantidade de {nome_pedido!r} precisa ser um número, e veio {qtd_bruta!r}."
+            ) from None
         if qtd_dec <= 0:
-            return _erro_no_pedido(f"A quantidade de {nome_pedido!r} precisa ser maior que zero.")
+            raise ErroPedido(f"A quantidade de {nome_pedido!r} precisa ser maior que zero.")
         try:
             medida = interpretar_unidade(un_bruta, f"em {nome_pedido!r}")
         except ErroUnidade as erro:
-            return _erro_no_pedido(str(erro))
+            raise ErroPedido(str(erro)) from None
 
         achados = despensa.procurar(nome_pedido)
         if not achados:
+            chave_ausente = (normalizar_chave(nome_pedido), medida.base)
             qtd_base = qtd_dec * medida.fator
-            falta_comprar.append(
-                {
+            atual = ausentes_agrupados.get(chave_ausente)
+            if atual is None:
+                ausentes_agrupados[chave_ausente] = {
                     "ingrediente": nome_pedido,
-                    "quantidade": _quantidade(qtd_base, medida.base),
-                    "motivo": "Não está na despensa.",
+                    "base": medida.base,
+                    "quantidade": qtd_base,
                 }
-            )
+            else:
+                atual["quantidade"] += qtd_base
             continue
 
         if len(achados) > 1:
@@ -299,20 +336,22 @@ def avaliar_receita(
             continue
 
         assert custo.quantidade_na_base is not None
+        estoque_disponivel = max(Decimal("0"), item.estoque - reservas.get(item.nome, Decimal("0")))
         if custo.peso_da_unidade is not None and peso_salvo is not None:
             base_comp = GRAMA
-            estoque_comp = item.estoque * peso_salvo.peso_g if item.base == UNIDADE else item.estoque
+            estoque_comp = estoque_disponivel * peso_salvo.peso_g if item.base == UNIDADE else estoque_disponivel
             pesos_usados[item.nome] = peso_salvo
         else:
             base_comp = item.base
-            estoque_comp = item.estoque
+            estoque_comp = estoque_disponivel
 
         grupo = agrupados.get(item.nome)
         if grupo is None:
             agrupados[item.nome] = {
                 "item": item,
                 "base": base_comp,
-                "estoque": estoque_comp,
+                "estoque_disponivel": estoque_disponivel,
+                "estoque_comp": estoque_comp,
                 "necessario": custo.quantidade_na_base,
             }
         elif grupo["base"] == base_comp:
@@ -322,114 +361,229 @@ def avaliar_receita(
             assert peso_salvo is not None
             if grupo["base"] == UNIDADE and base_comp == GRAMA:
                 grupo["base"] = GRAMA
-                grupo["estoque"] = item.estoque * peso_salvo.peso_g
+                grupo["estoque_comp"] = estoque_disponivel * peso_salvo.peso_g
                 grupo["necessario"] = grupo["necessario"] * peso_salvo.peso_g + custo.quantidade_na_base
             else:
                 grupo["necessario"] += custo.quantidade_na_base * peso_salvo.peso_g
             pesos_usados[item.nome] = peso_salvo
 
-    for nome_item, grupo in agrupados.items():
-        base_comp = grupo["base"]
-        estoque_comp: Decimal = grupo["estoque"]
-        necessario: Decimal = grupo["necessario"]
-        if estoque_comp >= necessario:
-            info = {
-                "ingrediente": nome_item,
-                "precisa": _quantidade(necessario, base_comp),
-                "em_estoque": _quantidade(estoque_comp, base_comp),
-            }
-            if nome_item in pesos_usados:
-                peso_s = pesos_usados[nome_item]
-                info["peso_informado"] = (
-                    f"{_quantidade(peso_s.peso_g, GRAMA)} por unidade ({peso_s.frase_original})."
-                )
-            tem_na_despensa.append(info)
-        elif estoque_comp > 0:
-            info = {
-                "ingrediente": nome_item,
-                "precisa": _quantidade(necessario, base_comp),
-                "em_estoque": _quantidade(estoque_comp, base_comp),
-            }
-            if nome_item in pesos_usados:
-                peso_s = pesos_usados[nome_item]
-                info["peso_informado"] = (
-                    f"{_quantidade(peso_s.peso_g, GRAMA)} por unidade ({peso_s.frase_original})."
-                )
-            tem_na_despensa.append(info)
-            falta_comprar.append(
-                {
-                    "ingrediente": nome_item,
-                    "quantidade": _quantidade(necessario - estoque_comp, base_comp),
-                    "motivo": "Tem na despensa, mas não o suficiente para a receita.",
-                }
-            )
-        else:
-            falta_comprar.append(
-                {
-                    "ingrediente": nome_item,
-                    "quantidade": _quantidade(necessario, base_comp),
-                    "motivo": "Estoque zerado na despensa.",
-                }
-            )
-
-    for nome_item, peso_s in pesos_usados.items():
-        avisos.append(
-            f"Para {nome_item}, foi usado o peso de {_quantidade(peso_s.peso_g, GRAMA)} por unidade "
-            f"informado por ela ({peso_s.frase_original}). Esse peso não está na planilha."
+    na_despensa: list[ItemNaDespensa] = []
+    falta_comprar: list[ItemFaltante] = [
+        ItemFaltante(
+            ingrediente=dados["ingrediente"],
+            base=dados["base"],
+            quantidade=dados["quantidade"],
+            motivo="Não está na despensa.",
         )
+        for dados in ausentes_agrupados.values()
+    ]
 
-    porcoes_txt, origem_porcoes = _origem_porcoes(rec_porcoes, del_porcoes)
+    for nome_item, grupo in agrupados.items():
+        item = grupo["item"]
+        base_comp: str = grupo["base"]
+        estoque_comp: Decimal = grupo["estoque_comp"]
+        necessario: Decimal = grupo["necessario"]
+        peso_s = pesos_usados.get(nome_item)
+
+        if estoque_comp > 0:
+            usar_da_despensa = min(necessario, estoque_comp)
+            if item.base == UNIDADE and base_comp == GRAMA and peso_s is not None:
+                usar_na_base_item = usar_da_despensa / peso_s.peso_g
+            else:
+                usar_na_base_item = usar_da_despensa
+            na_despensa.append(
+                ItemNaDespensa(
+                    ingrediente=nome_item,
+                    item=item,
+                    base_comparacao=base_comp,
+                    precisa=necessario,
+                    em_estoque=estoque_comp,
+                    usar_da_despensa=usar_da_despensa,
+                    usar_na_base_item=usar_na_base_item,
+                    peso_salvo=peso_s,
+                )
+            )
+
+        if estoque_comp < necessario:
+            motivo = (
+                "Tem na despensa, mas não o suficiente para a receita."
+                if estoque_comp > 0
+                else "Estoque zerado na despensa."
+            )
+            falta_comprar.append(
+                ItemFaltante(
+                    ingrediente=nome_item,
+                    base=base_comp,
+                    quantidade=necessario - estoque_comp,
+                    motivo=motivo,
+                    item_despensa=item,
+                )
+            )
+
+    # --- 3. Precedência da decisão ---
+    if impedimentos:
+        situacao = "inviavel"
+    elif nao_perguntadas or pendencias_ingredientes:
+        situacao = "falta_informacao"
+    elif ressalvas_pendentes:
+        situacao = "precisa_confirmar_ressalva"
+    else:
+        situacao = "viavel"
+
+    return AnaliseReceita(
+        situacao=situacao,
+        prato=prato,
+        porcoes_receita=rec_porcoes,
+        porcoes_delivery=del_porcoes,
+        porcoes_efetivas=del_porcoes if del_porcoes is not None else rec_porcoes,
+        impedimentos=tuple(impedimentos),
+        nao_perguntadas=tuple(nao_perguntadas),
+        ressalvas_pendentes=tuple(ressalvas_pendentes),
+        ressalvas_confirmadas=tuple(ressalvas_ok),
+        exigencias_atendidas=tuple(exigencias_atendidas),
+        pendencias_ingredientes=tuple(pendencias_ingredientes),
+        na_despensa=tuple(na_despensa),
+        falta_comprar=tuple(falta_comprar),
+        pesos_usados=tuple(pesos_usados.values()),
+    )
+
+
+def _formatar_analise(analise: AnaliseReceita) -> dict[str, Any]:
+    tem_na_despensa: list[dict[str, str]] = []
+    for entry in analise.na_despensa:
+        info = {
+            "ingrediente": entry.ingrediente,
+            "precisa": _quantidade(entry.precisa, entry.base_comparacao),
+            "em_estoque": _quantidade(entry.em_estoque, entry.base_comparacao),
+        }
+        if entry.peso_salvo is not None:
+            info["peso_informado"] = (
+                f"{_quantidade(entry.peso_salvo.peso_g, GRAMA)} por unidade "
+                f"({entry.peso_salvo.frase_original})."
+            )
+        tem_na_despensa.append(info)
+
+    falta_comprar = [
+        {
+            "ingrediente": item.ingrediente,
+            "quantidade": _quantidade(item.quantidade, item.base),
+            "motivo": item.motivo,
+        }
+        for item in analise.falta_comprar
+    ]
+
+    porcoes_txt, origem_porcoes = _origem_porcoes(analise.porcoes_receita, analise.porcoes_delivery)
     comum: dict[str, Any] = {
-        "prato": prato,
+        "prato": analise.prato,
         "porcoes": porcoes_txt,
         "origem_porcoes": origem_porcoes,
         "tem_na_despensa": tem_na_despensa,
         "falta_comprar": falta_comprar,
     }
 
-    # --- 3. Precedência da decisão ---
-    if impedimentos:
-        descricoes = [f"{imp['item']} (ela disse: {imp['frase_original']})" for imp in impedimentos]
+    if analise.situacao == "inviavel":
+        impedimentos = [
+            {
+                "item": r.rotulo,
+                "categoria": r.categoria.value,
+                "frase_original": r.frase_original,
+            }
+            for r in analise.impedimentos
+        ]
+        descricoes = [f"{r.rotulo} (ela disse: {r.frase_original})" for r in analise.impedimentos]
         return {
             "situacao": "inviavel",
-            "motivo": f"{prato} não pode ser feito porque falta: {'; '.join(descricoes)}.",
+            "motivo": f"{analise.prato} não pode ser feito porque falta: {'; '.join(descricoes)}.",
             "impedimentos": impedimentos,
             **comum,
         }
 
-    if nao_perguntadas or pendencias_ingredientes:
-        perguntas = [f"se ela tem ou consegue fazer: {rotulo}" for rotulo in nao_perguntadas]
-        for pend in pendencias_ingredientes:
+    if analise.situacao == "falta_informacao":
+        perguntas = [f"se ela tem ou consegue fazer: {rotulo}" for rotulo in analise.nao_perguntadas]
+        for pend in analise.pendencias_ingredientes:
             if "falta_perguntar" in pend:
                 perguntas.append(pend["falta_perguntar"])
         resposta_pendente: dict[str, Any] = {
             "situacao": "falta_informacao",
             "falta_perguntar": perguntas,
-            "exigencias_nao_perguntadas": nao_perguntadas,
+            "exigencias_nao_perguntadas": list(analise.nao_perguntadas),
             **comum,
         }
-        if pendencias_ingredientes:
-            resposta_pendente["pendencias_ingredientes"] = pendencias_ingredientes
+        if analise.pendencias_ingredientes:
+            resposta_pendente["pendencias_ingredientes"] = list(analise.pendencias_ingredientes)
         return resposta_pendente
 
-    if ressalvas_pendentes:
+    if analise.situacao == "precisa_confirmar_ressalva":
+        ressalvas = [
+            {
+                "item": r.rotulo,
+                "categoria": r.categoria.value,
+                "frase_original": r.frase_original,
+            }
+            for r in analise.ressalvas_pendentes
+        ]
         perguntas_ressalva = [
-            f"se, mesmo com a ressalva em {r['item']} (\"{r['frase_original']}\"), "
-            f"ela confirma que dá para fazer {prato}"
-            for r in ressalvas_pendentes
+            f"se, mesmo com a ressalva em {r.rotulo} (\"{r.frase_original}\"), "
+            f"ela confirma que dá para fazer {analise.prato}"
+            for r in analise.ressalvas_pendentes
         ]
         return {
             "situacao": "precisa_confirmar_ressalva",
-            "ressalvas": ressalvas_pendentes,
+            "ressalvas": ressalvas,
             "falta_perguntar": perguntas_ressalva,
             **comum,
         }
 
+    atendidas = [r.rotulo for r in analise.exigencias_atendidas]
+    avisos: list[str] = []
+    for r in analise.ressalvas_confirmadas:
+        atendidas.append(f"{r.rotulo} (com ressalva confirmada para este prato)")
+        avisos.append(
+            f"{r.rotulo} tem ressalva ({r.frase_original}), confirmada por ela para {analise.prato}."
+        )
+    for peso_s in analise.pesos_usados:
+        avisos.append(
+            f"Para {peso_s.ingrediente}, foi usado o peso de {_quantidade(peso_s.peso_g, GRAMA)} por unidade "
+            f"informado por ela ({peso_s.frase_original}). Esse peso não está na planilha."
+        )
+
     resultado: dict[str, Any] = {
         "situacao": "viavel",
-        "exigencias_atendidas": exigencias_atendidas,
+        "exigencias_atendidas": atendidas,
         **comum,
     }
     if avisos:
         resultado["avisos"] = avisos
     return resultado
+
+
+def avaliar_receita(
+    planilha: str | Path,
+    banco: str | Path,
+    nome_prato: str,
+    porcoes_receita: object,
+    ingredientes: list[dict[str, Any]],
+    exigencias: list[str],
+    porcoes_delivery: object = None,
+    ressalvas_confirmadas: list[str] | None = None,
+) -> dict[str, Any]:
+    """Avalia se a Dona Maria consegue fazer um prato, o que falta comprar e o que falta perguntar."""
+    try:
+        analise = analisar_receita(
+            planilha,
+            banco,
+            nome_prato,
+            porcoes_receita,
+            ingredientes,
+            exigencias,
+            porcoes_delivery=porcoes_delivery,
+            ressalvas_confirmadas=ressalvas_confirmadas,
+        )
+    except ErroPedido as erro:
+        return _erro_no_pedido(str(erro))
+    except (ErroPlanilha, ErroUnidade) as erro:
+        return {"situacao": "erro_na_planilha", "motivo": str(erro)}
+    except OSError as erro:
+        return {"situacao": "erro_na_planilha", "motivo": f"Não consegui abrir a planilha: {erro}"}
+
+    return _formatar_analise(analise)

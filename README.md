@@ -47,7 +47,7 @@ Dona Maria ──▶ Hermes (harness) ──▶ MCP stdio (sabor) ──▶ Plan
   - **Domínio puro** em Python (`unidades.py`, `despensa.py`, `dinheiro.py`, `estado.py`, `consulta.py`, `viabilidade.py`) — sem importar MCP nem Hermes; tudo em `Decimal`, arredondando uma vez só na saída.
   - **Servidor MCP fino** ([servidor_mcp.py](servidor/sabor/servidor_mcp.py)) com 4 ferramentas: `consultar_despensa`, `registrar_peso_unidade`, `registrar_resposta` e `avaliar_receita`. Esquemas planos (sem `anyOf`) e zero números crus no retorno.
   - **Perfil travado:** `platform_toolsets.cli: [sabor]` desliga todas as 22 ferramentas nativas do Hermes (terminal, arquivos, memória, etc.).
-  - **143 testes** em ~10 s, offline e sem gastar tokens, incluindo chamadas reais via protocolo MCP em subprocesso `stdio`.
+  - **150 testes** em ~10 s, offline e sem gastar tokens, incluindo chamadas reais via protocolo MCP em subprocesso `stdio`.
   - **Scripts de instalação e verificação** em [instalacao/](instalacao/), cobrindo comportamentos do Hermes que divergiam da documentação.
 
 ## Decisões de arquitetura
@@ -89,7 +89,7 @@ Dona Maria ──▶ Hermes (harness) ──▶ MCP stdio (sabor) ──▶ Plan
 ├── instalacao/                    # scripts de instalação/conferência + patch do Hermes
 └── servidor/
     ├── sabor/                     # 6 módulos de domínio + servidor_mcp.py
-    └── testes/                    # 143 testes (domínio + protocolo MCP stdio)
+    └── testes/                    # 150 testes (domínio + protocolo MCP stdio)
 ```
 
 ## Rodar os testes e instalar

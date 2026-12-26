@@ -188,3 +188,18 @@ def test_zero_e_vazio_querem_dizer_nao_informado(tmp_path):
         SABOR_BANCO=str(tmp_path / "sabor.db"),
     )
     assert resposta["situacao"] == "encontrado"
+
+
+def test_exigencias_vazias_recusa_pelo_protocolo(tmp_path):
+    resposta = _chamar(
+        "avaliar_receita",
+        {
+            "nome_prato": "Arroz simples",
+            "porcoes_receita": 4,
+            "ingredientes": [{"ingrediente": "arroz branco", "quantidade": 300, "unidade": "g"}],
+            "exigencias": [],
+        },
+        SABOR_BANCO=str(tmp_path / "sabor.db"),
+    )
+    assert resposta["situacao"] == "erro_no_pedido"
+    assert "exigências" in resposta["motivo"].lower()
