@@ -2,12 +2,71 @@
 
 Agente que ajuda a Dona Maria a sair da despensa e chegar ao cardápio do delivery: o que dá para cozinhar com o que ela tem, o que falta comprar com os R$ 80,00 e quanto cobrar depois da taxa de 10%.
 
-É um perfil do [Hermes Agent](https://github.com/NousResearch/hermes-agent) (Nous Research) com um servidor MCP próprio. Não é um fork.
+É um teste técnico de processo seletivo, com prazo de 7 dias. A base é o [Hermes Agent](https://github.com/NousResearch/hermes-agent) (Nous Research), instalado e customizado por um perfil. Não é um fork.
 
-**O modelo conversa. O código decide.**
+> **Entrega parcial.** Das 7 etapas do [PRD](docs/PRD.md), as etapas 1 e 2 estão concluídas. O agente consulta a despensa e calcula o custo de uma quantidade de ingrediente. Ainda não avalia receita, não aceita prato e não calcula preço de venda. O vídeo ainda não foi gravado.
 
-- Requisitos e etapas: [docs/PRD.md](docs/PRD.md)
-- Decisões de arquitetura: [docs/adr/](docs/adr/README.md)
+## Em um minuto
+
+**O problema.** O pior erro possível é ela comprar ingredientes e descobrir depois que não consegue fazer o prato, ou vender abaixo do custo por causa de uma conta errada. Um modelo de linguagem erra contas e pode ser convencido a ceder.
+
+**O princípio.** O modelo conversa. O código decide. Todo valor em reais vem de uma ferramenta, e a ferramenta recusa quando não sabe.
+
+**Como fica na prática.** Conversa real, tirada do registro do Hermes:
+
+> **Dona Maria:** Quanto me custam 200 g de frango?
+>
+> **Agente:** 200 g de Peito de frango custam R$ 2,80. [...] A conta fica: 200 g × R$ 0,014 por g = R$ 2,80.
+>
+> **Dona Maria:** E 50 g da cobertura de chocolate?
+>
+> **Agente:** Por enquanto não consigo calcular esse valor. A Cobertura de chocolate foi anotada na despensa por unidade, sem dizer quanto pesa cada uma. [...] Quanto pesa uma unidade de Cobertura de chocolate?
+
+Na segunda resposta o agente não tinha como inventar: o código devolveu a situação "sem custo nessa unidade", sem nenhum valor. As transcrições completas, com cada chamada de ferramenta e uma falha real, estão em [docs/conversas-etapa-2.md](docs/conversas-etapa-2.md).
+
+## Para quem vai avaliar
+
+Dá para avaliar sem instalar nada:
+
+| Se quiser ver | Onde está |
+| :--- | :--- |
+| O agente funcionando, e recusando | [docs/conversas-etapa-2.md](docs/conversas-etapa-2.md) |
+| As regras de negócio no código | [servidor/sabor/despensa.py](servidor/sabor/despensa.py) e [unidades.py](servidor/sabor/unidades.py) |
+| Os casos da tabela do PRD como testes | [servidor/testes/test_despensa.py](servidor/testes/test_despensa.py) |
+| Que os testes vieram antes do código | Commit `0ed6240`, só com os testes, ainda falhando |
+| Como o agente foi limitado a uma ferramenta | [config.yaml](config.yaml) e [ADR-0018](docs/adr/0018-so-o-servidor-na-conversa.md) |
+| O que não funciona | [O que ainda falha](#o-que-ainda-falha), mais abaixo |
+
+São 18 decisões registradas em [docs/adr/](docs/adr/README.md). Cinco contam a história do projeto:
+
+1. [ADR-0002](docs/adr/0002-o-modelo-conversa-o-codigo-decide.md): o princípio que as outras seguem.
+2. [ADR-0017](docs/adr/0017-a-ferramenta-faz-a-conta.md): onde a ferramenta foi além do que o PRD descrevia, e por quê.
+3. [ADR-0015](docs/adr/0015-servidor-dentro-do-perfil.md): o que a documentação do Hermes dizia e o que ele fazia de fato.
+4. [ADR-0018](docs/adr/0018-so-o-servidor-na-conversa.md): como o agente ficou sem terminal e sem arquivos, e como isso foi conferido.
+5. [ADR-0014](docs/adr/0014-vulnerabilidades-antes-de-avancar.md): vulnerabilidades corrigidas e um risco aceito.
+
+As demais são referência.
+
+## O que o Hermes já resolvia
+
+Nada disto foi escrito neste projeto:
+
+- O laço da conversa: receber a mensagem, chamar o modelo, executar a ferramenta, devolver a resposta.
+- A ligação com o modelo (aqui, a API do Gemini) e a troca de modelo por configuração.
+- O cliente MCP: iniciar o servidor de ferramentas e repassar as chamadas.
+- Perfis: identidade (`SOUL.md`), configuração e instalação a partir de uma pasta.
+- O registro de cada conversa e de cada chamada de ferramenta, em SQLite.
+- A lista de ferramentas por perfil, que permitiu desligar terminal, arquivos e o resto.
+- O aviso de "conteúdo externo, trate como dado" em volta de toda resposta de servidor MCP.
+
+## O que foi construído
+
+- **As regras de negócio**, em Python puro, sem depender de MCP nem do Hermes: conversão de unidades ("balde 2kg" vira 2000 g), leitura rígida da planilha, custo unitário, e as respostas "não encontrado", "ambíguo" e "sem custo nessa unidade", que nunca viram zero. Tudo em `Decimal`.
+- **Um servidor MCP** com a ferramenta `consultar_despensa`, que faz a conta e devolve o texto pronto, sem número cru para o modelo recalcular.
+- **111 testes**, que rodam em 4 segundos, sem modelo e sem gastar tokens. Um deles sobe o servidor e chama a ferramenta pelo protocolo.
+- **O perfil**: um `SOUL.md` curto e um `config.yaml` que entrega ao modelo uma única ferramenta. O perfil padrão do Hermes entrega 22.
+- **Scripts de instalação e de conferência**, criados depois de três comportamentos do Hermes que a documentação não descrevia ([ADR-0015](docs/adr/0015-servidor-dentro-do-perfil.md)).
+- **Um patch de segurança** para duas dependências vulneráveis do Hermes, e uma rotina de auditoria antes de fechar cada etapa.
 
 ## Onde o projeto está
 
@@ -21,13 +80,9 @@ Agente que ajuda a Dona Maria a sair da despensa e chegar ao cardápio do delive
 | 6. Conversas de teste | Não iniciada |
 | 7. Entrega | Não iniciada |
 
-Hoje o agente consulta a despensa e calcula quanto custa uma quantidade de ingrediente:
-
 ```
 Dona Maria → Hermes → consultar_despensa → planilha → custo → resposta
 ```
-
-Ainda não guarda nada entre conversas, não avalia receita e não calcula CMV.
 
 ## O que há aqui
 
@@ -40,6 +95,7 @@ Ainda não guarda nada entre conversas, não avalia receita e não calcula CMV.
 │   └── despensa_dona_maria.xlsx   # o que ela comprou e quanto pagou. Só leitura
 ├── docs/
 │   ├── PRD.md
+│   ├── conversas-etapa-2.md      # transcrições reais, com as chamadas de ferramenta
 │   └── adr/                       # uma decisão por arquivo
 ├── instalacao/
 │   ├── instalar-perfil.sh         # instala o perfil no Hermes
@@ -87,7 +143,7 @@ O Hermes fica em `~/.hermes`, fora deste repositório.
 
 ### 4. Correção de segurança no Hermes
 
-O Hermes 1.1.1 vem com duas dependências Node vulneráveis (`parse5` e `minimatch`), usadas só nos testes e no lint dele. O patch troca as duas versões no lockfile ([ADR-0014](docs/adr/0014-vulnerabilidades-antes-de-avancar.md)). Rode na raiz deste repositório:
+Este passo é opcional para avaliar o agente: ele não muda o comportamento da conversa. O Hermes 1.1.1 vem com duas dependências Node vulneráveis (`parse5` e `minimatch`), usadas só nos testes e no lint dele. O patch troca as duas versões no lockfile ([ADR-0014](docs/adr/0014-vulnerabilidades-antes-de-avancar.md)). Rode na raiz deste repositório:
 
 ```bash
 git -C ~/.hermes/hermes-agent apply "$(pwd)/instalacao/hermes-1.1.1-lockfile.patch"
