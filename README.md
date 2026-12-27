@@ -50,9 +50,17 @@ Dona Maria ──▶ Hermes (harness) ──▶ MCP stdio (sabor) ──▶ Plan
   - **202 testes** em ~21 s, offline e sem gastar tokens, incluindo chamadas reais via protocolo MCP em subprocesso `stdio`.
   - **Scripts de instalação e verificação** em [instalacao/](instalacao/), cobrindo comportamentos do Hermes que divergiam da documentação.
 
+### Contexto, memória e *progressive disclosure*
+
+Custo fixo medido no `state.db` da VPS: **~4,7k tokens** por turno (`SOUL.md` com 7,5 KB + 11 esquemas de ferramenta com 12,5 KB), sem ruído das skills genéricas do Hermes ([ADR-0011](docs/adr/0011-context-engineering-memoria-e-progressive-disclosure.md)).
+
+- **Memória em 3 camadas:** *curto prazo* na janela da sessão do Hermes (diálogo e candidatas da web); *médio prazo* no SQLite operacional (`pratos`, reservas, compras, sobras e saldo dos R$ 80,00 em transação); *longo prazo* no SQLite (`respostas` de cozinha + `preferencia`, `pesos_unidade`), na planilha somente leitura e no `state.db` de auditoria.
+- ***Progressive disclosure* nos dados:** os 37 itens da despensa ocupam 0 bytes no prompt base (lidos via `consultar_despensa`); a web opera em 2 estágios (`web_search` leve → `web_extract` só da página escolhida); `cozinha_ja_registrada`, `preferencias`, `calcular_precos` e `consultar_cardapio` só entram sob demanda.
+- **Por que sem `skills` nem `tool_search`:** em domínio único com 11 ferramentas, esconder instruções ou esquemas atrás de `skill_view`/`tool_describe` economizaria pouco (< 2k tokens) ao custo de latência extra e risco de o modelo pular uma regra crítica.
+
 ## Decisões de arquitetura
 
-10 ADRs curtos em [docs/adr/](docs/adr/README.md) — apenas decisões com trade-off real:
+11 ADRs curtos em [docs/adr/](docs/adr/README.md) — apenas decisões com trade-off real:
 
 | ADR | Decisão |
 | :--- | :--- |
@@ -66,6 +74,7 @@ Dona Maria ──▶ Hermes (harness) ──▶ MCP stdio (sabor) ──▶ Plan
 | [0008](docs/adr/0008-auditoria-de-vulnerabilidades.md) | Auditoria por etapa, patch no lockfile do Hermes e risco aceito em `pillow` |
 | [0009](docs/adr/0009-aceite-transacional-sobras-e-precos.md) | Aceite transacional, sobras de pacotes e trava de preço abaixo do mínimo |
 | [0010](docs/adr/0010-busca-web-medidas-caseiras-e-estimativas.md) | Busca web controlada (`web`), medidas caseiras (`medidas.py`), `url_receita` e estimativas |
+| [0011](docs/adr/0011-context-engineering-memoria-e-progressive-disclosure.md) | Context Engineering, memória em 3 camadas e progressive disclosure (sem `skills`/`tool_search`) |
 
 ## Onde o projeto está
 
@@ -87,7 +96,7 @@ Dona Maria ──▶ Hermes (harness) ──▶ MCP stdio (sabor) ──▶ Plan
 ├── SOUL.md                        # persona e limites da consultora
 ├── config.yaml                    # modelo, trava de ferramentas e servidor MCP
 ├── dados/despensa_dona_maria.xlsx # estoque e preços pagos (só leitura)
-├── docs/                          # PRD, INSTALACAO, conversas reais e 10 ADRs
+├── docs/                          # PRD, INSTALACAO, conversas reais e 11 ADRs
 ├── instalacao/                    # scripts de instalação/conferência + patch do Hermes
 └── servidor/
     ├── sabor/                     # 9 módulos de domínio + servidor_mcp.py

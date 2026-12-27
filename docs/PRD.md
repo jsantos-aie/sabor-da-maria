@@ -252,6 +252,7 @@ Vários agentes, fila, nuvem, login, aplicativo próprio e controle de vendas. �
 | Regras em um servidor MCP | Testo sem modelo, e a trava não depende do prompt | Um processo a mais | O projeto deixar de usar MCP |
 | Estado no SQLite, e não na memória do Hermes | A memória é texto que o modelo escreve. Saldo precisa ser exato | Um banco para criar e migrar | Houver mais de uma pessoa usando |
 | Um agente só | Uma conversa e poucas ferramentas | O contexto cresce com a conversa | Os testes mostrarem erro de escolha |
+| Contexto enxuto sem `skills`/`tool_search` | ~4,7k tokens fixos; progressive disclosure fica nos dados (despensa, web, SQLite) sem risco de pular regra ([ADR-0011](adr/0011-context-engineering-memoria-e-progressive-disclosure.md)) | `SOUL.md` e 11 schemas vão em todo turno | Vários domínios, `SOUL.md` > ~150–200 linhas ou > ~25 tools |
 
 ## 7. Em aberto
 
