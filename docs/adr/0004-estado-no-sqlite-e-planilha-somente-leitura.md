@@ -21,7 +21,7 @@ A memória nativa do Hermes é texto livre escrito pelo modelo, e não serve par
 
 - O banco vive em arquivo local: apagou `local/`, perdeu o histórico.
 - Se ela comprar uma embalagem de outro tamanho depois, precisa avisar para atualizar o registro (upsert).
-- Esquemas evoluem por migração idempotente (`_migrar_esquema` em `Estado.__init__`, usando `PRAGMA table_info` + `ALTER TABLE`, e reconstrução atômica de `respostas` quando o `CHECK` de `categoria` muda). Na etapa 5 entraram `pratos.url_receita`, `compras_prato.estimativa` e a categoria `preferencia` em `respostas` ([ADR-0010](0010-busca-web-medidas-caseiras-e-estimativas.md)).
+- Esquemas evoluem por migração idempotente (`_migrar_esquema` em `Estado.__init__`, usando `PRAGMA table_info` + `ALTER TABLE`, e reconstrução atômica de `respostas` quando o `CHECK` de `categoria` muda). Na etapa 5 entraram `pratos.url_receita`, `compras_prato.estimativa` e a categoria `preferencia` em `respostas` ([ADR-0010](0010-busca-web-medidas-caseiras-e-estimativas.md)). O orçamento inicial padrão (R$ 80,00) pode ser sobrescrito via `SABOR_ORCAMENTO`.
 
 ## Mudaria quando
 

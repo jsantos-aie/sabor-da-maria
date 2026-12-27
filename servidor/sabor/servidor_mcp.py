@@ -321,7 +321,7 @@ def calcular_precos(
         Field(description="Nome do prato aceito para calcular o custo por porção e os cenários de preço."),
     ],
 ) -> dict[str, Any]:
-    """Calcula custo por porção, preço mínimo (sem lucro) e 3 cenários (20%, 30%, 40%). Só prato aceito."""
+    """Calcula custo por porção, preço mínimo (sem lucro) e os cenários de margem com taxa do delivery. Só prato aceito."""
     return _calcular_precos(caminho_do_banco(), nome_prato)
 
 

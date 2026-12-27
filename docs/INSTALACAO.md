@@ -84,6 +84,16 @@ Os registros das conversas e chamadas de ferramenta ficam em `~/.hermes/profiles
 rm -f ~/.hermes/profiles/sabor-da-maria/local/sabor.db*
 ```
 
+### Variáveis de ambiente opcionais do servidor MCP
+
+| Variável | Padrão | Uso |
+| :--- | :--- | :--- |
+| `SABOR_PLANILHA` | `dados/despensa_dona_maria.xlsx` | Aponta para outro `.xlsx` com abas `Despensa` e `Precos` |
+| `SABOR_BANCO` | `local/sabor.db` | Aponta para outro arquivo SQLite |
+| `SABOR_ORCAMENTO` | `80.00` | Sobrescreve o orçamento inicial para compras extras |
+
+> Ao trocar a planilha por outra diferente, zere `local/sabor.db` para não misturar reservas e pesos salvos da despensa anterior.
+
 ## 8. Auditoria de segurança
 
 Executada antes de fechar cada etapa ([ADR-0008](adr/0008-auditoria-de-vulnerabilidades.md)):

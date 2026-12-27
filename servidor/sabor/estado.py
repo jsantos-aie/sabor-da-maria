@@ -4,6 +4,7 @@
 Valores decimais são gravados como TEXT, nunca REAL/float (ADR-0005).
 """
 
+import os
 import sqlite3
 import unicodedata
 from contextlib import closing, contextmanager
@@ -17,6 +18,20 @@ from typing import Iterator
 from sabor.unidades import para_decimal
 
 ORCAMENTO_INICIAL = Decimal("80.00")
+
+
+def orcamento_inicial() -> Decimal:
+    """Lê o orçamento inicial de SABOR_ORCAMENTO, ou usa o padrão de R$ 80,00."""
+    bruto = os.environ.get("SABOR_ORCAMENTO", "").strip()
+    if not bruto:
+        return ORCAMENTO_INICIAL
+    try:
+        valor = para_decimal(bruto)
+    except ValueError:
+        raise ValueError(f"SABOR_ORCAMENTO inválido: {bruto!r}.") from None
+    if valor < 0:
+        raise ValueError(f"SABOR_ORCAMENTO não pode ser negativo: {bruto!r}.")
+    return valor
 
 
 class Categoria(StrEnum):
@@ -526,7 +541,7 @@ class Estado:
             """
         ).fetchall()
         gasto = sum((para_decimal(linha["preco_pacote"]) for linha in linhas), Decimal("0"))
-        return ORCAMENTO_INICIAL - gasto
+        return orcamento_inicial() - gasto
 
     def saldo_disponivel(self, con: sqlite3.Connection | None = None) -> Decimal:
         if con is not None:

@@ -317,3 +317,19 @@ def test_fluxo_etapa_5_url_medidas_caseiras_e_estimativa_pelo_protocolo(tmp_path
     cardapio = _chamar("consultar_cardapio", {}, SABOR_BANCO=banco)
     assert cardapio["pratos_aceitos"][0]["url_receita"] == url
     assert "aviso_estimativa" in cardapio["pratos_aceitos"][0]
+
+
+def test_orcamento_por_variavel_de_ambiente_pelo_protocolo(tmp_path):
+    resposta = _chamar(
+        "consultar_despensa",
+        {},
+        SABOR_BANCO=str(tmp_path / "sabor.db"),
+        SABOR_ORCAMENTO="150.00",
+    )
+    assert resposta["situacao"] == "lista"
+    assert resposta["saldo_disponivel"] == "R$ 150,00"
+
+
+def test_soul_nao_tem_valores_financeiros_hardcoded():
+    soul = (SERVIDOR.parent / "SOUL.md").read_text(encoding="utf-8")
+    assert "R$" not in soul

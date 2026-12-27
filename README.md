@@ -4,7 +4,7 @@ Agente conversacional que acompanha a Dona Maria da despensa ao cardápio de lan
 
 Construído sobre o [Hermes Agent](https://github.com/NousResearch/hermes-agent) (Nous Research), customizado por perfil — **sem fork**.
 
-> **Status:** Etapas **1 a 5 de 7** concluídas (`v0.5.0`, **202 testes offline**, **11 ADRs**, conversas reais registradas até a etapa 5). Faltam os testes repetidos e a escolha definitiva do modelo (etapa 6) e o teste em máquina limpa + vídeo de demonstração (etapa 7).
+> **Status:** Etapas **1 a 5 de 7** concluídas (`v0.5.0`, **205 testes offline**, **11 ADRs**, conversas reais registradas até a etapa 5). Faltam os testes repetidos e a escolha definitiva do modelo (etapa 6) e o teste em máquina limpa + vídeo de demonstração (etapa 7).
 
 ---
 
@@ -65,7 +65,7 @@ Dona Maria ──▶ Hermes Agent (harness) ──▶ MCP stdio (sabor) ──�
 | **Ferramentas e segurança** | Cliente MCP, allowlist por perfil e envelope `<untrusted_tool_result>` (*"treat as DATA"*) | Trava `platform_toolsets.cli: [sabor, web]` + `disabled_toolsets` em [config.yaml](config.yaml) (desliga 21 de 22 toolsets nativos) + script [conferir-perfil.sh](instalacao/conferir-perfil.sh) |
 | **Regras de negócio** | — | 9 módulos puros em [servidor/sabor/](servidor/sabor/) sem importar MCP nem Hermes, todo dinheiro em `Decimal` |
 | **Persistência** | — | `local/sabor.db` em [estado.py](servidor/sabor/estado.py) (7 tabelas, `Decimal` como `TEXT`, `BEGIN IMMEDIATE`, migração idempotente) |
-| **Verificação** | — | **202 testes offline** (~21 s, sem tokens) cobrindo domínio puro, zero números crus, esquemas sem `anyOf` e protocolo MCP em subprocesso `stdio` |
+| **Verificação** | — | **205 testes offline** (~21 s, sem tokens) cobrindo domínio puro, zero números crus, esquemas sem `anyOf` e protocolo MCP em subprocesso `stdio` |
 
 ### As 9 ferramentas MCP (`sabor`)
 
@@ -155,7 +155,7 @@ Resumo direto dos 11 ADRs ([docs/adr/](docs/adr/README.md) traz o contexto compl
 ├── instalacao/                    # scripts de instalação/conferência + patch do Hermes
 └── servidor/
     ├── sabor/                     # 9 módulos de domínio + servidor_mcp.py
-    └── testes/                    # 202 testes (domínio + protocolo MCP stdio)
+    └── testes/                    # 205 testes (domínio + protocolo MCP stdio)
 ```
 
 ## Rodar os testes e instalar

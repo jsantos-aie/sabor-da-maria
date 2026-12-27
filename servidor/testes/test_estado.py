@@ -217,3 +217,17 @@ def test_preferencia_salva_e_migracao_de_tabela_respostas_antiga(tmp_path):
     # Idempotente ao reabrir.
     reaberto = Estado(banco)
     assert len(reaberto.listar_respostas()) == 2
+
+
+def test_orcamento_inicial_pode_ser_configurado_por_variavel_de_ambiente(tmp_path, monkeypatch):
+    estado = Estado(tmp_path / "sabor.db")
+    monkeypatch.setenv("SABOR_ORCAMENTO", "150.00")
+    assert estado.saldo_disponivel() == Decimal("150.00")
+
+    monkeypatch.setenv("SABOR_ORCAMENTO", "abc")
+    with pytest.raises(ValueError, match="SABOR_ORCAMENTO"):
+        estado.saldo_disponivel()
+
+    monkeypatch.setenv("SABOR_ORCAMENTO", "-10")
+    with pytest.raises(ValueError, match="negativo"):
+        estado.saldo_disponivel()

@@ -9,7 +9,7 @@ from decimal import Decimal
 from sabor.dinheiro import centavos, centavos_para_cima
 
 TAXA_DELIVERY = Decimal("0.10")
-FATOR_LIQUIDO = Decimal("0.90")
+FATOR_LIQUIDO = Decimal("1") - TAXA_DELIVERY
 MARGENS_CENARIOS: tuple[Decimal, ...] = (Decimal("0.20"), Decimal("0.30"), Decimal("0.40"))
 
 
