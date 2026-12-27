@@ -6,7 +6,7 @@
 
 ## Contexto
 
-A planilha `dados/despensa_dona_maria.xlsx` registra o que a Dona Maria comprou e quanto pagou. A partir da etapa 3, o agente precisa lembrar respostas sobre a cozinha (`sim`, `nao`, `com_ressalva`) e pesos de itens comprados por unidade (ex.: cobertura de chocolate, `"1 kg"`). Na etapa 4, aceitar e desfazer pratos exigirá transações atômicas sobre estoque e saldo.
+A planilha `dados/despensa_dona_maria.xlsx` registra o que a Dona Maria comprou e quanto pagou. A partir da etapa 3, o agente precisa lembrar respostas sobre a cozinha (`sim`, `nao`, `com_ressalva`), preferências culinárias (etapa 5) e pesos de itens comprados por unidade (ex.: cobertura de chocolate, `"1 kg"`). Na etapa 4, aceitar e desfazer pratos exigirá transações atômicas sobre estoque e saldo.
 
 A memória nativa do Hermes é texto livre escrito pelo modelo, e não serve para dados exatos.
 
@@ -21,7 +21,7 @@ A memória nativa do Hermes é texto livre escrito pelo modelo, e não serve par
 
 - O banco vive em arquivo local: apagou `local/`, perdeu o histórico.
 - Se ela comprar uma embalagem de outro tamanho depois, precisa avisar para atualizar o registro (upsert).
-- Esquemas evoluem por migração idempotente (`_migrar_esquema` em `Estado.__init__`, usando `PRAGMA table_info` + `ALTER TABLE`). Na etapa 5 entraram `pratos.url_receita` e `compras_prato.estimativa` ([ADR-0010](0010-busca-web-medidas-caseiras-e-estimativas.md)).
+- Esquemas evoluem por migração idempotente (`_migrar_esquema` em `Estado.__init__`, usando `PRAGMA table_info` + `ALTER TABLE`, e reconstrução atômica de `respostas` quando o `CHECK` de `categoria` muda). Na etapa 5 entraram `pratos.url_receita`, `compras_prato.estimativa` e a categoria `preferencia` em `respostas` ([ADR-0010](0010-busca-web-medidas-caseiras-e-estimativas.md)).
 
 ## Mudaria quando
 

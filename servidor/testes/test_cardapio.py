@@ -588,3 +588,22 @@ def test_compra_nao_estimada_nao_exibe_aviso_estimativa(tmp_path):
     prato = cardapio["pratos_aceitos"][0]
     assert prato["compras"][0]["origem_preco"] == "informado pela Dona Maria"
     assert "aviso_estimativa" not in prato
+
+
+def test_consultar_cardapio_separa_cozinha_e_preferencias(tmp_path):
+    from sabor.cardapio import consultar_cardapio
+
+    banco = tmp_path / "sabor.db"
+    _preparar_fogao(banco)
+    registrar_resposta_cozinha(banco, "preferencia", "fritura", "nao", "Não gosto de fritura.")
+
+    cardapio = consultar_cardapio(banco)
+    assert [c["item"] for c in cardapio["cozinha"]] == ["fogão"]
+    assert cardapio["preferencias"] == [
+        {
+            "item": "fritura",
+            "status": "nao",
+            "frase_original": "Não gosto de fritura.",
+        }
+    ]
+    assert not _tem_numero(cardapio)

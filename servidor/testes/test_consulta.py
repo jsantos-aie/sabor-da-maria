@@ -264,3 +264,33 @@ def test_consultar_converte_medidas_caseiras_e_a_gosto():
     assert ovos["situacao"] == "erro_no_pedido"
     assert not tem_numero(ovos)
 
+
+def test_consultar_lista_expoe_cozinha_ja_registrada_e_preferencias(tmp_path):
+    from sabor.viabilidade import registrar_resposta_cozinha
+
+    banco = tmp_path / "sabor.db"
+    # Banco vazio: não polui a resposta com listas vazias.
+    vazio = consultar(PLANILHA_REAL, banco=banco)
+    assert "cozinha_ja_registrada" not in vazio
+    assert "preferencias" not in vazio
+
+    registrar_resposta_cozinha(banco, "equipamento", "fogão", "sim", "Tenho fogão.")
+    registrar_resposta_cozinha(banco, "preferencia", "fritura", "nao", "Não gosto de fazer fritura.")
+
+    cheio = consultar(PLANILHA_REAL, banco=banco)
+    assert cheio["cozinha_ja_registrada"] == [
+        {
+            "item": "fogão",
+            "categoria": "equipamento",
+            "status": "sim",
+            "frase_original": "Tenho fogão.",
+        }
+    ]
+    assert cheio["preferencias"] == [
+        {
+            "item": "fritura",
+            "status": "nao",
+            "frase_original": "Não gosto de fazer fritura.",
+        }
+    ]
+

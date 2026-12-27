@@ -179,3 +179,41 @@ def test_migracao_idempotente_adiciona_url_receita_e_estimativa(tmp_path):
     # Reabrir novamente continua seguro e idempotente.
     estado2 = Estado(banco)
     assert estado2.buscar_prato_aceito("Frango") is not None
+
+
+def test_preferencia_salva_e_migracao_de_tabela_respostas_antiga(tmp_path):
+    banco = tmp_path / "respostas_legado.db"
+    with sqlite3.connect(banco) as con:
+        con.executescript(
+            """
+            CREATE TABLE respostas (
+                chave TEXT PRIMARY KEY,
+                rotulo TEXT NOT NULL,
+                categoria TEXT NOT NULL CHECK (categoria IN ('equipamento', 'tecnica', 'operacao')),
+                status TEXT NOT NULL CHECK (status IN ('sim', 'nao', 'com_ressalva')),
+                frase_original TEXT NOT NULL,
+                atualizado_em TEXT NOT NULL
+            );
+            INSERT INTO respostas (chave, rotulo, categoria, status, frase_original, atualizado_em)
+            VALUES ('fogao', 'fogão', 'equipamento', 'sim', 'Tenho fogão.', '2026-12-26T00:00:00+00:00');
+            """
+        )
+
+    estado = Estado(banco)
+    fogao = estado.buscar_resposta("fogão")
+    assert fogao is not None
+    assert fogao.categoria is Categoria.EQUIPAMENTO
+
+    pref = estado.registrar_resposta("preferencia", "fritura", "nao", "Não gosto de fazer fritura.")
+    assert pref.categoria is Categoria.PREFERENCIA
+    assert pref.status is StatusResposta.NAO
+
+    lida = estado.buscar_resposta("fritura")
+    assert lida is not None
+    assert lida.categoria is Categoria.PREFERENCIA
+    assert lida.frase_original == "Não gosto de fazer fritura."
+    assert len(estado.listar_respostas()) == 2
+
+    # Idempotente ao reabrir.
+    reaberto = Estado(banco)
+    assert len(reaberto.listar_respostas()) == 2

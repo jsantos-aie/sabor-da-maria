@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 
 from sabor.despensa import ErroPlanilha, Item, Situacao, carregar
 from sabor.dinheiro import numero
-from sabor.estado import Estado, EstoqueExtra, PesoUnidade, Resposta, StatusResposta, normalizar_chave
+from sabor.estado import Categoria, Estado, EstoqueExtra, PesoUnidade, Resposta, StatusResposta, normalizar_chave
 from sabor.medidas import ConversaoCaseira, ErroMedida, converter_medida_caseira, eh_a_gosto
 from sabor.unidades import (
     GRAMA,
@@ -84,6 +84,7 @@ class AnaliseReceita:
     pesos_usados: tuple[PesoUnidade, ...]
     url_receita: str | None = None
     conversoes_caseiras: tuple[ConversaoCaseira, ...] = ()
+    cozinha_conhecida: tuple[Resposta, ...] = ()
 
 
 def _validar_url_receita(url_receita: str | None) -> str | None:
@@ -535,6 +536,10 @@ def analisar_receita(
     else:
         situacao = "viavel"
 
+    cozinha_conhecida = tuple(
+        r for r in estado.listar_respostas() if r.categoria is not Categoria.PREFERENCIA
+    )
+
     return AnaliseReceita(
         situacao=situacao,
         prato=prato,
@@ -553,6 +558,7 @@ def analisar_receita(
         pesos_usados=tuple(pesos_usados.values()),
         url_receita=url_validada,
         conversoes_caseiras=tuple(conversoes_caseiras),
+        cozinha_conhecida=cozinha_conhecida,
     )
 
 
@@ -629,6 +635,15 @@ def _formatar_analise(analise: AnaliseReceita) -> dict[str, Any]:
             "exigencias_nao_perguntadas": list(analise.nao_perguntadas),
             **comum,
         }
+        if analise.nao_perguntadas and analise.cozinha_conhecida:
+            resposta_pendente["cozinha_ja_registrada"] = [
+                {
+                    "item": r.rotulo,
+                    "categoria": r.categoria.value,
+                    "status": r.status.value,
+                }
+                for r in analise.cozinha_conhecida
+            ]
         if analise.pendencias_ingredientes:
             resposta_pendente["pendencias_ingredientes"] = list(analise.pendencias_ingredientes)
         return resposta_pendente

@@ -17,7 +17,7 @@ from typing import Any
 
 from sabor.despensa import ErroPlanilha, carregar
 from sabor.dinheiro import centavos, em_reais, em_reais_exato, numero
-from sabor.estado import Estado, normalizar_chave
+from sabor.estado import Categoria, Estado, normalizar_chave
 from sabor.precos import avaliar_preco_escolhido, calcular_cmv_e_precos
 from sabor.unidades import GRAMA, UNIDADE, ErroUnidade, interpretar_unidade, para_decimal
 from sabor.viabilidade import (
@@ -683,5 +683,15 @@ def consultar_cardapio(banco: str | Path) -> dict[str, Any]:
                 "frase_original": r.frase_original,
             }
             for r in respostas
+            if r.categoria is not Categoria.PREFERENCIA
+        ],
+        "preferencias": [
+            {
+                "item": r.rotulo,
+                "status": r.status.value,
+                "frase_original": r.frase_original,
+            }
+            for r in respostas
+            if r.categoria is Categoria.PREFERENCIA
         ],
     }

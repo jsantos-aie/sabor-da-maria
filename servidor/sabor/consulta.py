@@ -10,7 +10,7 @@ from typing import Any
 
 from sabor.despensa import Custo, Despensa, ErroPlanilha, Item, Situacao, carregar
 from sabor.dinheiro import centavos, em_reais, em_reais_exato, numero
-from sabor.estado import Estado, EstoqueExtra, PesoUnidade, normalizar_chave
+from sabor.estado import Categoria, Estado, EstoqueExtra, PesoUnidade, normalizar_chave
 from sabor.medidas import ErroMedida, converter_medida_caseira, eh_a_gosto
 from sabor.unidades import GRAMA, UNIDADE, ErroUnidade, interpretar_unidade, para_decimal
 
@@ -251,11 +251,13 @@ def consultar(
         reservas = estado.reservas_ativas_despensa()
         extras = estado.estoque_extra_disponivel()
         saldo = estado.saldo_disponivel()
+        respostas_salvas = estado.listar_respostas()
     else:
         pesos_salvos = {}
         reservas = {}
         extras = {}
         saldo = None
+        respostas_salvas = ()
 
     if ingrediente is None:
         resposta_lista: dict[str, Any] = {
@@ -281,6 +283,27 @@ def consultar(
                     "custo_unitario": f"{em_reais_exato(extra.custo_unitario)} por {extra.base}",
                 }
                 for extra in extras.values()
+            ]
+        cozinha_salva = [r for r in respostas_salvas if r.categoria is not Categoria.PREFERENCIA]
+        preferencias_salvas = [r for r in respostas_salvas if r.categoria is Categoria.PREFERENCIA]
+        if cozinha_salva:
+            resposta_lista["cozinha_ja_registrada"] = [
+                {
+                    "item": r.rotulo,
+                    "categoria": r.categoria.value,
+                    "status": r.status.value,
+                    "frase_original": r.frase_original,
+                }
+                for r in cozinha_salva
+            ]
+        if preferencias_salvas:
+            resposta_lista["preferencias"] = [
+                {
+                    "item": r.rotulo,
+                    "status": r.status.value,
+                    "frase_original": r.frase_original,
+                }
+                for r in preferencias_salvas
             ]
         return resposta_lista
     if quantidade is None:

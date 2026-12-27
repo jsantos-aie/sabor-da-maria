@@ -19,10 +19,11 @@ Na etapa 5 o agente passa a buscar receitas reais na internet a partir do que a 
    - Volume (`xícara`, `copo`, `colher de sopa/sobremesa/chá/café`) vira `ml` para líquidos ou `g` com tabela de densidades terminantes em `Decimal`.
    - Discretas (`pitada`, `dente`, `maço`, `ramo`, `folha`, `punhado`, `fio`) e `"a gosto"` viram quantidades padrão declaradas em uma frase pronta (`conversoes_medidas` / `conversao_medida_caseira`).
    - Preserva R2: itens comprados por unidade (`un`) continuam recusando conversão por `"a gosto"` ou sem peso informado pela Dona Maria.
-3. **`url_receita` e `estimativa` no SQLite com migração idempotente:**
+3. **`url_receita`, `estimativa` e `preferencia` no SQLite com migração idempotente:**
    - `pratos.url_receita` (opcional, validado para `http://`/`https://` quando informado) é exibido em `avaliar_receita`, `aceitar_prato`, `calcular_precos` e `consultar_cardapio`.
    - `compras_prato.estimativa` (`0`/`1`, padrão `0`) vem do campo `estimativa: bool` em `CompraIngrediente` e sai sempre em texto pronto (`"estimado pela web (confirmar no mercado)"` + `aviso_estimativa`).
-   - `Estado.__init__` executa `_migrar_esquema` idempotente (`PRAGMA table_info` + `ALTER TABLE`) para bancos criados na etapa 4.
+   - A tabela `respostas` ganhou a categoria `preferencia` (ex.: *"não gosto de fazer fritura"*), e `consultar_despensa` (modo lista), `avaliar_receita` (quando `falta_informacao`) e `consultar_cardapio` expõem `cozinha_ja_registrada` / `preferencias` para o agente reutilizar rótulos e não repetir perguntas entre pratos e sessões.
+   - `Estado.__init__` executa `_migrar_esquema` idempotente (`PRAGMA table_info` + `ALTER TABLE`, e reconstrução segura de `respostas` para bancos antigos sem `'preferencia'`).
 
 ## O que custa
 

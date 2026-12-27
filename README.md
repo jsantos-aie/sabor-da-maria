@@ -4,7 +4,7 @@ Agente que ajuda a Dona Maria a sair da despensa e chegar ao cardápio do delive
 
 É um teste técnico construído sobre o [Hermes Agent](https://github.com/NousResearch/hermes-agent) (Nous Research), customizado por perfil — sem fork.
 
-> **Entrega parcial:** etapas **1, 2, 3, 4 e 5 de 7** concluídas. O agente busca receitas reais na internet (com link verificado), converte medidas caseiras e `"a gosto"` por tabela determinística, consulta a despensa, guarda respostas sobre a cozinha e pesos de itens por unidade, avalia viabilidade, aceita/desfaz pratos em transação (reservando estoque e saldo de R$ 80,00) e calcula CMV e cenários de preço (sinalizando preços estimados pela web). Faltam os testes repetidos da etapa 6 e a entrega final/vídeo da etapa 7.
+> **Entrega parcial:** etapas **1, 2, 3, 4 e 5 de 7** concluídas. O agente busca receitas reais na internet (com link verificado), converte medidas caseiras e `"a gosto"` por tabela determinística, lembra preferências e cozinha entre sessões sem repetir perguntas, consulta a despensa, avalia viabilidade, aceita/desfaz pratos em transação (reservando estoque e saldo de R$ 80,00) e calcula CMV e cenários de preço (sinalizando preços estimados pela web). Faltam os testes repetidos da etapa 6 e a entrega final/vídeo da etapa 7.
 
 ## Em 1 minuto
 
@@ -47,7 +47,7 @@ Dona Maria ──▶ Hermes (harness) ──▶ MCP stdio (sabor) ──▶ Plan
   - **Domínio puro** em Python (`unidades.py`, `medidas.py`, `despensa.py`, `dinheiro.py`, `estado.py`, `consulta.py`, `viabilidade.py`, `precos.py`, `cardapio.py`) — sem importar MCP nem Hermes; tudo em `Decimal`.
   - **Servidor MCP fino** ([servidor_mcp.py](servidor/sabor/servidor_mcp.py)) com 9 ferramentas: `consultar_despensa`, `registrar_peso_unidade`, `registrar_resposta`, `avaliar_receita`, `aceitar_prato`, `desfazer_prato`, `calcular_precos`, `definir_preco` e `consultar_cardapio`. Esquemas planos (sem `anyOf`) e zero números crus no retorno.
   - **Perfil travado:** `platform_toolsets.cli: [sabor, web]` desliga todas as outras 21 ferramentas nativas do Hermes (terminal, arquivos, navegador, memória, etc.) e libera apenas busca/leitura de páginas da web.
-  - **198 testes** em ~21 s, offline e sem gastar tokens, incluindo chamadas reais via protocolo MCP em subprocesso `stdio`.
+  - **202 testes** em ~21 s, offline e sem gastar tokens, incluindo chamadas reais via protocolo MCP em subprocesso `stdio`.
   - **Scripts de instalação e verificação** em [instalacao/](instalacao/), cobrindo comportamentos do Hermes que divergiam da documentação.
 
 ## Decisões de arquitetura
@@ -91,7 +91,7 @@ Dona Maria ──▶ Hermes (harness) ──▶ MCP stdio (sabor) ──▶ Plan
 ├── instalacao/                    # scripts de instalação/conferência + patch do Hermes
 └── servidor/
     ├── sabor/                     # 9 módulos de domínio + servidor_mcp.py
-    └── testes/                    # 198 testes (domínio + protocolo MCP stdio)
+    └── testes/                    # 202 testes (domínio + protocolo MCP stdio)
 ```
 
 ## Rodar os testes e instalar

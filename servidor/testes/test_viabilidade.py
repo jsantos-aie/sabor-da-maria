@@ -513,3 +513,24 @@ def test_avaliar_receita_converte_medidas_caseiras_e_a_gosto(tmp_path):
     assert despensa["Sal"] == "3 g"
     assert len(resposta["conversoes_medidas"]) == 4
     assert not _tem_numero(resposta)
+
+
+def test_avaliar_receita_expoe_cozinha_ja_registrada_quando_falta_exigencia(tmp_path):
+    banco = tmp_path / "sabor.db"
+    registrar_resposta_cozinha(banco, "equipamento", "fogão", "sim", "Tenho fogão.")
+    registrar_resposta_cozinha(banco, "preferencia", "fritura", "nao", "Não gosto de fritura.")
+
+    resposta = avaliar_receita(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Frango assado",
+        porcoes_receita=4,
+        ingredientes=[{"ingrediente": "peito de frango", "quantidade": 500, "unidade": "g"}],
+        exigencias=["fogão", "forno"],
+    )
+    assert resposta["situacao"] == "falta_informacao"
+    assert resposta["exigencias_nao_perguntadas"] == ["forno"]
+    assert resposta["cozinha_ja_registrada"] == [
+        {"item": "fogão", "categoria": "equipamento", "status": "sim"}
+    ]
+    assert not _tem_numero(resposta)

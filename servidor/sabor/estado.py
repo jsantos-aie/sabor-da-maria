@@ -23,6 +23,7 @@ class Categoria(StrEnum):
     EQUIPAMENTO = "equipamento"
     TECNICA = "tecnica"
     OPERACAO = "operacao"
+    PREFERENCIA = "preferencia"
 
 
 class StatusResposta(StrEnum):
@@ -117,7 +118,7 @@ _DDL = """
 CREATE TABLE IF NOT EXISTS respostas (
     chave TEXT PRIMARY KEY,
     rotulo TEXT NOT NULL,
-    categoria TEXT NOT NULL CHECK (categoria IN ('equipamento', 'tecnica', 'operacao')),
+    categoria TEXT NOT NULL CHECK (categoria IN ('equipamento', 'tecnica', 'operacao', 'preferencia')),
     status TEXT NOT NULL CHECK (status IN ('sim', 'nao', 'com_ressalva')),
     frase_original TEXT NOT NULL,
     atualizado_em TEXT NOT NULL
@@ -225,7 +226,32 @@ def _colunas(con: sqlite3.Connection, tabela: str) -> set[str]:
 
 
 def _migrar_esquema(con: sqlite3.Connection) -> None:
-    """Adiciona colunas novas em bancos criados em etapas anteriores (idempotente)."""
+    """Adiciona colunas novas e amplia categorias em bancos de etapas anteriores (idempotente)."""
+    linha_resp = con.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'respostas'"
+    ).fetchone()
+    if linha_resp is not None and "'preferencia'" not in (linha_resp["sql"] or ""):
+        con.execute(
+            """
+            CREATE TABLE respostas_nova (
+                chave TEXT PRIMARY KEY,
+                rotulo TEXT NOT NULL,
+                categoria TEXT NOT NULL CHECK (categoria IN ('equipamento', 'tecnica', 'operacao', 'preferencia')),
+                status TEXT NOT NULL CHECK (status IN ('sim', 'nao', 'com_ressalva')),
+                frase_original TEXT NOT NULL,
+                atualizado_em TEXT NOT NULL
+            )
+            """
+        )
+        con.execute(
+            """
+            INSERT INTO respostas_nova (chave, rotulo, categoria, status, frase_original, atualizado_em)
+            SELECT chave, rotulo, categoria, status, frase_original, atualizado_em FROM respostas
+            """
+        )
+        con.execute("DROP TABLE respostas")
+        con.execute("ALTER TABLE respostas_nova RENAME TO respostas")
+
     if "url_receita" not in _colunas(con, "pratos"):
         con.execute("ALTER TABLE pratos ADD COLUMN url_receita TEXT")
     if "estimativa" not in _colunas(con, "compras_prato"):

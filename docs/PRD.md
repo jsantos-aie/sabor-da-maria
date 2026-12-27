@@ -177,7 +177,7 @@ Não guarda nada entre conversas, não avalia receita e não calcula CMV. A plan
 **Objetivo:** o agente não deixa passar um prato que ela não consegue fazer.
 
 - Entra o **SQLite**, em `local/`. O Hermes não sobrescreve essa pasta ao atualizar o perfil.
-- `registrar_resposta`: guarda o que ela disse sobre equipamento, técnica ou operação (gás, energia, espaço na geladeira, tempo), com a frase original.
+- `registrar_resposta`: guarda o que ela disse sobre equipamento, técnica, operação (gás, energia, espaço na geladeira, tempo) ou preferência pessoal, com a frase original.
 - `registrar_peso_unidade`: persiste o peso de item por unidade informado por ela no SQLite e converte em código ([ADR-0004](adr/0004-estado-no-sqlite-e-planilha-somente-leitura.md)).
 - `avaliar_receita`: recebe ingredientes, porções e exigências. Devolve o que ela tem, o que falta comprar e **o que falta perguntar**.
 - A receita é digitada na conversa. A busca só entra na etapa 5.

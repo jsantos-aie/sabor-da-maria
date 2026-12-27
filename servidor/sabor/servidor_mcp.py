@@ -152,11 +152,11 @@ def registrar_peso_unidade(
 def registrar_resposta(
     categoria: Annotated[
         str,
-        Field(description='Tipo da exigência: "equipamento", "tecnica" ou "operacao".'),
+        Field(description='Tipo da exigência: "equipamento", "tecnica", "operacao" ou "preferencia".'),
     ],
     item: Annotated[
         str,
-        Field(description='Nome curto da exigência. Exemplos: "forno", "liquidificador", "gás".'),
+        Field(description='Nome curto e padronizado. Exemplos: "forno", "fogão", "panela", "gás", "fritura".'),
     ],
     status: Annotated[
         str,
@@ -194,8 +194,12 @@ def avaliar_receita(
     exigencias: Annotated[
         list[str],
         Field(
-            description="Lista obrigatória de tudo que a receita exige de equipamento, técnica e operação. "
-            "Nunca envie vazia."
+            description=(
+                "Lista obrigatória de tudo que a receita exige de equipamento, técnica e operação. "
+                "Use nomes curtos e consistentes (fogão, forno, panela, panela de pressão, frigideira, "
+                "assadeira, liquidificador, gás, energia, geladeira, tempo). Reutilize o rótulo exato "
+                "quando já existir em cozinha_ja_registrada. Nunca envie vazia."
+            )
         ),
     ],
     porcoes_delivery: Annotated[
@@ -247,7 +251,12 @@ def aceitar_prato(
     ],
     exigencias: Annotated[
         list[str],
-        Field(description="Lista obrigatória de exigências de equipamento, técnica e operação."),
+        Field(
+            description=(
+                "Lista obrigatória de exigências de equipamento, técnica e operação. "
+                "Use os mesmos rótulos curtos já registrados em cozinha_ja_registrada."
+            )
+        ),
     ],
     porcoes_delivery: Annotated[
         int,
