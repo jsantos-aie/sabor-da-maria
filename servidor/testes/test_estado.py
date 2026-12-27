@@ -119,3 +119,63 @@ def test_peso_unidade_rejeita_ingrediente_ou_frase_vazios(tmp_path):
         estado.registrar_peso_unidade("  ", Decimal("100"), "Tem 100 g.")
     with pytest.raises(ValueError):
         estado.registrar_peso_unidade("Cobertura de chocolate", Decimal("100"), "  ")
+
+
+def test_migracao_idempotente_adiciona_url_receita_e_estimativa(tmp_path):
+    banco = tmp_path / "legado.db"
+    with sqlite3.connect(banco) as con:
+        con.executescript(
+            """
+            CREATE TABLE pratos (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                chave TEXT NOT NULL,
+                nome TEXT NOT NULL,
+                status TEXT NOT NULL CHECK (status IN ('aceito', 'desfeito')),
+                porcoes_receita TEXT NOT NULL,
+                porcoes_delivery TEXT,
+                porcoes_efetivas TEXT NOT NULL,
+                custo_total_exato TEXT NOT NULL,
+                custo_compras TEXT NOT NULL,
+                preco_definido TEXT,
+                aceito_em TEXT NOT NULL,
+                atualizado_em TEXT NOT NULL
+            );
+            CREATE TABLE compras_prato (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                prato_id INTEGER NOT NULL REFERENCES pratos(id) ON DELETE CASCADE,
+                ingrediente TEXT NOT NULL,
+                base TEXT NOT NULL CHECK (base IN ('g', 'ml', 'un')),
+                quantidade_pacote TEXT NOT NULL,
+                quantidade_usada TEXT NOT NULL,
+                sobra TEXT NOT NULL,
+                preco_pacote TEXT NOT NULL,
+                custo_unitario TEXT NOT NULL,
+                efetivada INTEGER NOT NULL DEFAULT 0 CHECK (efetivada IN (0, 1))
+            );
+            INSERT INTO pratos (
+                chave, nome, status, porcoes_receita, porcoes_delivery, porcoes_efetivas,
+                custo_total_exato, custo_compras, preco_definido, aceito_em, atualizado_em
+            ) VALUES (
+                'frango', 'Frango', 'aceito', '4', NULL, '4',
+                '10.00', '5.00', NULL, '2026-12-26T00:00:00+00:00', '2026-12-26T00:00:00+00:00'
+            );
+            INSERT INTO compras_prato (
+                prato_id, ingrediente, base, quantidade_pacote, quantidade_usada,
+                sobra, preco_pacote, custo_unitario, efetivada
+            ) VALUES (
+                1, 'creme de leite', 'g', '200', '200', '0', '5.00', '0.025', 0
+            );
+            """
+        )
+
+    estado = Estado(banco)
+    prato = estado.buscar_prato_aceito("Frango")
+    assert prato is not None
+    assert prato.url_receita is None
+    compras = estado.compras_do_prato(None, prato.id)
+    assert len(compras) == 1
+    assert compras[0].estimativa is False
+
+    # Reabrir novamente continua seguro e idempotente.
+    estado2 = Estado(banco)
+    assert estado2.buscar_prato_aceito("Frango") is not None

@@ -13,11 +13,21 @@ from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from sabor.despensa import ErroPlanilha, Item, Situacao, carregar
 from sabor.dinheiro import numero
 from sabor.estado import Estado, EstoqueExtra, PesoUnidade, Resposta, StatusResposta, normalizar_chave
-from sabor.unidades import GRAMA, MILILITRO, UNIDADE, ErroUnidade, interpretar_unidade, para_decimal
+from sabor.medidas import ConversaoCaseira, ErroMedida, converter_medida_caseira, eh_a_gosto
+from sabor.unidades import (
+    GRAMA,
+    MILILITRO,
+    UNIDADE,
+    ErroUnidade,
+    Medida,
+    interpretar_unidade,
+    para_decimal,
+)
 
 
 class ErroPedido(ValueError):
@@ -72,6 +82,20 @@ class AnaliseReceita:
     no_extra: tuple[ItemNoExtra, ...]
     falta_comprar: tuple[ItemFaltante, ...]
     pesos_usados: tuple[PesoUnidade, ...]
+    url_receita: str | None = None
+    conversoes_caseiras: tuple[ConversaoCaseira, ...] = ()
+
+
+def _validar_url_receita(url_receita: str | None) -> str | None:
+    limpa = (url_receita or "").strip()
+    if not limpa:
+        return None
+    if any(ch.isspace() for ch in limpa):
+        raise ErroPedido("O link da receita precisa começar com http:// ou https:// e ser um endereço válido.")
+    partes = urlsplit(limpa)
+    if partes.scheme not in ("http", "https") or not partes.netloc:
+        raise ErroPedido("O link da receita precisa começar com http:// ou https:// e ser um endereço válido.")
+    return limpa
 
 
 def _erro_no_pedido(motivo: str) -> dict[str, Any]:
@@ -208,6 +232,7 @@ def analisar_receita(
     ressalvas_confirmadas: list[str] | None = None,
     reservas_por_item: dict[str, Decimal] | None = None,
     extras_disponiveis: dict[tuple[str, str], EstoqueExtra] | None = None,
+    url_receita: str | None = None,
 ) -> AnaliseReceita:
     """Analisa uma receita em domínio puro, devolvendo `Decimal` exatos e status estruturado.
 
@@ -216,6 +241,8 @@ def analisar_receita(
     prato = (nome_prato or "").strip()
     if not prato:
         raise ErroPedido("Informe o nome do prato.")
+
+    url_validada = _validar_url_receita(url_receita)
 
     try:
         rec_porcoes = _inteiro_positivo(porcoes_receita, "porcoes_receita")
@@ -286,6 +313,7 @@ def analisar_receita(
     pendencias_ingredientes: list[dict[str, Any]] = []
     agrupados: dict[str, dict[str, Any]] = {}
     pesos_usados: dict[str, PesoUnidade] = {}
+    conversoes_caseiras: list[ConversaoCaseira] = []
 
     for entrada in ingredientes:
         nome_pedido = str(entrada.get("ingrediente") or "").strip()
@@ -293,20 +321,41 @@ def analisar_receita(
         un_bruta = str(entrada.get("unidade") or "").strip()
         if not nome_pedido or not un_bruta:
             raise ErroPedido("Cada ingrediente precisa ter nome, quantidade e unidade.")
-        try:
-            qtd_dec = para_decimal(qtd_bruta)
-        except ValueError:
-            raise ErroPedido(
-                f"A quantidade de {nome_pedido!r} precisa ser um número, e veio {qtd_bruta!r}."
-            ) from None
-        if qtd_dec <= 0:
-            raise ErroPedido(f"A quantidade de {nome_pedido!r} precisa ser maior que zero.")
-        try:
-            medida = interpretar_unidade(un_bruta, f"em {nome_pedido!r}")
-        except ErroUnidade as erro:
-            raise ErroPedido(str(erro)) from None
+        if eh_a_gosto(un_bruta) and qtd_bruta in (None, "", 0, "0"):
+            qtd_dec = Decimal("1")
+        else:
+            try:
+                qtd_dec = para_decimal(qtd_bruta)
+            except ValueError:
+                raise ErroPedido(
+                    f"A quantidade de {nome_pedido!r} precisa ser um número, e veio {qtd_bruta!r}."
+                ) from None
+            if qtd_dec <= 0:
+                raise ErroPedido(f"A quantidade de {nome_pedido!r} precisa ser maior que zero.")
 
         achados = despensa.procurar(nome_pedido)
+        try:
+            medida = interpretar_unidade(un_bruta, f"em {nome_pedido!r}")
+        except ErroUnidade:
+            if len(achados) == 1:
+                nome_alvo = achados[0].nome
+                base_alvo: str | None = achados[0].base
+            else:
+                nome_alvo = nome_pedido
+                chave_pedido = normalizar_chave(nome_pedido)
+                extras_mesmo_nome = [e for (c, _), e in extras.items() if c == chave_pedido]
+                base_alvo = extras_mesmo_nome[0].base if len(extras_mesmo_nome) == 1 else None
+            try:
+                conv = converter_medida_caseira(
+                    un_bruta, qtd_dec, ingrediente=nome_alvo, base_alvo=base_alvo
+                )
+            except ErroMedida as erro:
+                raise ErroPedido(str(erro)) from None
+            qtd_dec = conv.quantidade
+            un_bruta = conv.base
+            medida = Medida(Decimal(1), conv.base)
+            conversoes_caseiras.append(conv)
+
         if not achados:
             chave_ausente = (normalizar_chave(nome_pedido), medida.base)
             qtd_base = qtd_dec * medida.fator
@@ -502,6 +551,8 @@ def analisar_receita(
         no_extra=tuple(no_extra),
         falta_comprar=tuple(falta_comprar),
         pesos_usados=tuple(pesos_usados.values()),
+        url_receita=url_validada,
+        conversoes_caseiras=tuple(conversoes_caseiras),
     )
 
 
@@ -545,6 +596,10 @@ def _formatar_analise(analise: AnaliseReceita) -> dict[str, Any]:
         "tem_na_despensa": tem_na_despensa,
         "falta_comprar": falta_comprar,
     }
+    if analise.url_receita:
+        comum["url_receita"] = analise.url_receita
+    if analise.conversoes_caseiras:
+        comum["conversoes_medidas"] = [c.observacao for c in analise.conversoes_caseiras]
 
     if analise.situacao == "inviavel":
         impedimentos = [
@@ -631,6 +686,7 @@ def avaliar_receita(
     exigencias: list[str],
     porcoes_delivery: object = None,
     ressalvas_confirmadas: list[str] | None = None,
+    url_receita: str | None = None,
 ) -> dict[str, Any]:
     """Avalia se a Dona Maria consegue fazer um prato, o que falta comprar e o que falta perguntar."""
     try:
@@ -643,6 +699,7 @@ def avaliar_receita(
             exigencias,
             porcoes_delivery=porcoes_delivery,
             ressalvas_confirmadas=ressalvas_confirmadas,
+            url_receita=url_receita,
         )
     except ErroPedido as erro:
         return _erro_no_pedido(str(erro))

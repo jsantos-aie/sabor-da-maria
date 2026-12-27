@@ -11,6 +11,7 @@ from typing import Any
 from sabor.despensa import Custo, Despensa, ErroPlanilha, Item, Situacao, carregar
 from sabor.dinheiro import centavos, em_reais, em_reais_exato, numero
 from sabor.estado import Estado, EstoqueExtra, PesoUnidade, normalizar_chave
+from sabor.medidas import ErroMedida, converter_medida_caseira, eh_a_gosto
 from sabor.unidades import GRAMA, UNIDADE, ErroUnidade, interpretar_unidade, para_decimal
 
 _AVISO_LISTA = (
@@ -230,9 +231,12 @@ def consultar(
     if ingrediente is None and (quantidade is not None or unidade is not None):
         return _erro_no_pedido("Para calcular um custo, informe o ingrediente.")
     if quantidade is not None and unidade is None:
-        return _erro_no_pedido("Faltou a unidade da quantidade: g, kg, ml, L ou un.")
+        return _erro_no_pedido("Faltou a unidade da quantidade: g, kg, ml, L, un ou uma medida caseira.")
     if unidade is not None and quantidade is None:
-        return _erro_no_pedido("Faltou a quantidade. Sem ela não há o que calcular.")
+        if eh_a_gosto(unidade):
+            quantidade = Decimal("1")
+        else:
+            return _erro_no_pedido("Faltou a quantidade. Sem ela não há o que calcular.")
 
     try:
         despensa = carregar(planilha)
@@ -297,19 +301,29 @@ def consultar(
                 qtd_dec = para_decimal(quantidade)
             except ValueError:
                 return _erro_no_pedido(f"A quantidade precisa ser um número, e veio {quantidade!r}.")
-            if qtd_dec <= 0:
+            if qtd_dec <= 0 and not eh_a_gosto(unidade):
                 return _erro_no_pedido("A quantidade precisa ser maior que zero.")
+            observacao_caseira: str | None = None
             try:
                 medida = interpretar_unidade(unidade, "no pedido")
-            except ErroUnidade as erro:
-                return _erro_no_pedido(str(erro))
-            if medida.base != extra.base:
+                na_base = qtd_dec * medida.fator
+                base_efetiva = medida.base
+            except ErroUnidade:
+                try:
+                    conv = converter_medida_caseira(
+                        unidade, qtd_dec, ingrediente=extra.ingrediente, base_alvo=extra.base
+                    )
+                except ErroMedida as erro:
+                    return _erro_no_pedido(str(erro))
+                na_base = conv.quantidade
+                base_efetiva = conv.base
+                observacao_caseira = conv.observacao
+            if base_efetiva != extra.base:
                 return {
                     "situacao": Situacao.SEM_CUSTO_NESSA_UNIDADE.value,
                     "ingrediente": extra.ingrediente,
-                    "motivo": f"{extra.ingrediente} está no estoque extra em {extra.base}, não em {medida.base}.",
+                    "motivo": f"{extra.ingrediente} está no estoque extra em {extra.base}, não em {base_efetiva}.",
                 }
-            na_base = qtd_dec * medida.fator
             valor_exato = na_base * extra.custo_unitario
             total = em_reais(centavos(valor_exato))
             resp_extra: dict[str, Any] = {
@@ -321,6 +335,8 @@ def consultar(
                 "custo_unitario_vem_de": f"compra anterior ({extra.origem})",
                 "em_estoque": f"{_quantidade(extra.quantidade, extra.base)} (estoque extra)",
             }
+            if observacao_caseira:
+                resp_extra["conversao_medida_caseira"] = observacao_caseira
             if na_base > extra.quantidade:
                 resp_extra["aviso"] = "A quantidade pedida é maior que o estoque extra disponível."
             return resp_extra
@@ -334,7 +350,28 @@ def consultar(
             frase_peso = salvo.frase_original
 
     try:
-        custo = despensa.custo(ingrediente, para_decimal(quantidade), unidade, peso)
+        qtd_dec = para_decimal(quantidade)
+    except ValueError:
+        return _erro_no_pedido(f"A quantidade precisa ser um número, e veio {quantidade!r}.")
+
+    observacao_caseira_pantry: str | None = None
+    unidade_efetiva = unidade
+    qtd_efetiva = qtd_dec
+    try:
+        interpretar_unidade(unidade, "no pedido")
+    except ErroUnidade:
+        nome_alvo = achados[0].nome if len(achados) == 1 else ingrediente
+        base_alvo = achados[0].base if len(achados) == 1 else None
+        try:
+            conv = converter_medida_caseira(unidade, qtd_dec, ingrediente=nome_alvo, base_alvo=base_alvo)
+        except ErroMedida as erro:
+            return _erro_no_pedido(str(erro))
+        qtd_efetiva = conv.quantidade
+        unidade_efetiva = conv.base
+        observacao_caseira_pantry = conv.observacao
+
+    try:
+        custo = despensa.custo(ingrediente, qtd_efetiva, unidade_efetiva, peso)
     except ErroUnidade as erro:
         return _erro_no_pedido(str(erro))
     except ValueError as erro:
@@ -344,5 +381,8 @@ def consultar(
         return _erro_no_pedido(texto[:1].upper() + texto[1:])
 
     if custo.situacao is Situacao.CALCULADO:
-        return _calculado(custo, frase_peso=frase_peso, reservado=reservado)
+        resposta = _calculado(custo, frase_peso=frase_peso, reservado=reservado)
+        if observacao_caseira_pantry:
+            resposta["conversao_medida_caseira"] = observacao_caseira_pantry
+        return resposta
     return _sem_valor(custo)

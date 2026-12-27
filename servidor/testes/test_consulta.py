@@ -94,7 +94,7 @@ def test_quantidade_maior_que_o_estoque_e_avisada():
         ((None, 200, "g"), "ingrediente"),  # quantidade sem ingrediente
         (("frango", 0, "g"), "maior que zero"),
         (("frango", "muito", "g"), "número"),
-        (("couve", 1, "maço"), "maço"),
+        (("couve", 1, "punhadinho mágico"), "punhadinho mágico"),
     ],
 )
 def test_pedido_mal_formado_vira_erro_com_o_motivo(argumentos, trecho):
@@ -226,4 +226,41 @@ def test_consultar_custo_avisa_quando_passa_do_estoque_disponivel_apos_reserva(t
     assert custo["reservado"] == "1500 g"
     assert custo["disponivel"] == "500 g"
     assert "reservado" in custo["aviso"].lower()
+
+
+def test_consultar_converte_medidas_caseiras_e_a_gosto():
+    def tem_numero(valor):
+        if isinstance(valor, bool):
+            return False
+        if isinstance(valor, (int, float)):
+            return True
+        if isinstance(valor, dict):
+            return any(tem_numero(v) for v in valor.values())
+        if isinstance(valor, list):
+            return any(tem_numero(v) for v in valor)
+        return False
+
+    farinha = consultar(PLANILHA_REAL, "farinha de trigo", 2, "xícara")
+    assert farinha["situacao"] == "calculado"
+    assert farinha["quantidade"] == "240 g"
+    assert "conversao_medida_caseira" in farinha
+    assert not tem_numero(farinha)
+
+    oleo = consultar(PLANILHA_REAL, "óleo de soja", 2, "colher de sopa")
+    assert oleo["situacao"] == "calculado"
+    assert oleo["quantidade"] == "30 ml"
+    assert "conversao_medida_caseira" in oleo
+    assert not tem_numero(oleo)
+
+    sal_sem_qtd = consultar(PLANILHA_REAL, "sal", None, "a gosto")
+    sal_com_qtd = consultar(PLANILHA_REAL, "sal", 1, "a gosto")
+    assert sal_sem_qtd["situacao"] == "calculado"
+    assert sal_sem_qtd["quantidade"] == "3 g"
+    assert sal_com_qtd["quantidade"] == "3 g"
+    assert "estimado" in sal_sem_qtd["conversao_medida_caseira"].lower()
+    assert not tem_numero(sal_sem_qtd)
+
+    ovos = consultar(PLANILHA_REAL, "ovos", 1, "a gosto")
+    assert ovos["situacao"] == "erro_no_pedido"
+    assert not tem_numero(ovos)
 

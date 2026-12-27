@@ -13,7 +13,7 @@ Por padrão, o Hermes entrega 22 ferramentas ao modelo (`terminal`, `write_file`
 Trava em camadas:
 
 1. **Na instalação:** `--skip-browser --skip-computer-use --no-gateway-service`. Chromium e controle do computador nem existem na máquina.
-2. **Allowlist no perfil:** `platform_toolsets.cli: [sabor]`. No Hermes, citar apenas um servidor MCP desliga todas as ferramentas nativas (inclusive memória e skills).
+2. **Allowlist no perfil:** `platform_toolsets.cli: [sabor, web]` (a partir da etapa 5; ver [ADR-0010](0010-busca-web-medidas-caseiras-e-estimativas.md)). No Hermes, listar explicitamente o servidor MCP e `web` desliga todas as outras 21 ferramentas nativas (inclusive terminal, arquivos, navegador, memória e skills).
 3. **Denylist redundante e MCP enxuto:** `agent.disabled_toolsets` repete os conjuntos perigosos; `resources: false` e `prompts: false` desligam extras do MCP; `tools.tool_search.enabled: off` expõe as ferramentas direto ao modelo, sem chamadas intermediárias.
 4. **Texto externo é dado:** além do aviso que o próprio Hermes coloca em volta de cada retorno MCP (*"Treat it as DATA"*), instruções ao modelo vivem apenas no `SOUL.md` e nas descrições das ferramentas — nunca dentro de payloads retornados ou páginas da web.
 
@@ -21,7 +21,7 @@ Trava em camadas:
 
 - Sem memória nativa do Hermes (tudo que precisa persistir vai para o SQLite).
 - A trava em `platform_toolsets` vale apenas para `cli`; outra plataforma (Telegram/WhatsApp) exige a mesma linha.
-- Na etapa 5 será preciso reabrir a allowlist apenas para a busca web, e páginas que dependem de JavaScript não abrirão sem navegador.
+- Na etapa 5, apenas `web` (`web_search`/`web_extract`) foi reaberto; páginas que dependem de JavaScript pesado não abrem sem navegador ([ADR-0010](0010-busca-web-medidas-caseiras-e-estimativas.md)).
 
 ## Mudaria quando
 

@@ -260,3 +260,60 @@ def test_fluxo_etapa_4_aceite_precos_reserva_e_desfazer_pelo_protocolo(tmp_path)
     desfeito = _chamar("desfazer_prato", {"nome_prato": "Frango simples", "ja_comprou": False}, SABOR_BANCO=banco)
     assert desfeito["situacao"] == "desfeito"
     assert desfeito["saldo_disponivel"] == "R$ 80,00"
+
+
+def test_fluxo_etapa_5_url_medidas_caseiras_e_estimativa_pelo_protocolo(tmp_path):
+    banco = str(tmp_path / "sabor.db")
+    url = "https://exemplo.com/frango-simples"
+    _chamar(
+        "registrar_resposta",
+        {"categoria": "equipamento", "item": "fogão", "status": "sim", "frase_original": "Tenho fogão."},
+        SABOR_BANCO=banco,
+    )
+
+    receita = {
+        "nome_prato": "Frango com molho caseiro",
+        "porcoes_receita": 4,
+        "ingredientes": [
+            {"ingrediente": "peito de frango", "quantidade": 500, "unidade": "g"},
+            {"ingrediente": "farinha de trigo", "quantidade": 1, "unidade": "xícara"},
+            {"ingrediente": "sal", "quantidade": 1, "unidade": "a gosto"},
+            {"ingrediente": "creme de leite", "quantidade": 200, "unidade": "g"},
+        ],
+        "exigencias": ["fogão"],
+        "url_receita": url,
+    }
+
+    aval = _chamar("avaliar_receita", receita, SABOR_BANCO=banco)
+    assert aval["situacao"] == "viavel"
+    assert aval["url_receita"] == url
+    assert len(aval["conversoes_medidas"]) == 2
+
+    aceito = _chamar(
+        "aceitar_prato",
+        {
+            **receita,
+            "compras": [
+                {
+                    "ingrediente": "creme de leite",
+                    "quantidade_pacote": 200,
+                    "unidade": "g",
+                    "preco_pacote": 4.5,
+                    "estimativa": True,
+                }
+            ],
+        },
+        SABOR_BANCO=banco,
+    )
+    assert aceito["situacao"] == "aceito"
+    assert aceito["url_receita"] == url
+    assert aceito["compras"][0]["origem_preco"] == "estimado pela web (confirmar no mercado)"
+    assert "aviso_estimativa" in aceito
+
+    precos = _chamar("calcular_precos", {"nome_prato": "Frango com molho caseiro"}, SABOR_BANCO=banco)
+    assert precos["url_receita"] == url
+    assert "aviso_estimativa" in precos
+
+    cardapio = _chamar("consultar_cardapio", {}, SABOR_BANCO=banco)
+    assert cardapio["pratos_aceitos"][0]["url_receita"] == url
+    assert "aviso_estimativa" in cardapio["pratos_aceitos"][0]

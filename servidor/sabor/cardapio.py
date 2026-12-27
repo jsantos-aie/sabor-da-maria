@@ -48,6 +48,7 @@ def aceitar_prato(
     porcoes_delivery: object = None,
     ressalvas_confirmadas: list[str] | None = None,
     compras: list[dict[str, Any]] | None = None,
+    url_receita: str | None = None,
 ) -> dict[str, Any]:
     """Confere tudo de novo, reserva estoque, desconta compras e grava o prato em transação."""
     prato = (nome_prato or "").strip()
@@ -74,6 +75,7 @@ def aceitar_prato(
                 ressalvas_confirmadas=ressalvas_confirmadas,
                 reservas_por_item=reservas,
                 extras_disponiveis=extras,
+                url_receita=url_receita,
             )
         except ErroPedido as erro:
             return _erro_no_pedido(str(erro))
@@ -151,6 +153,12 @@ def aceitar_prato(
                     f"O pacote de {falta.ingrediente} ({_quantidade(qtd_pac_base, falta.base)}) "
                     f"não cobre os {_quantidade(falta.quantidade, falta.base)} que faltam."
                 )
+            estimativa_bruta = entrada.get("estimativa", False)
+            if not isinstance(estimativa_bruta, bool):
+                return _erro_no_pedido(
+                    f"O campo 'estimativa' na compra de {falta.ingrediente} precisa ser verdadeiro ou falso."
+                )
+
             custo_unit = preco_pac / qtd_pac_base
             compras_validadas.append(
                 {
@@ -161,6 +169,7 @@ def aceitar_prato(
                     "sobra": qtd_pac_base - falta.quantidade,
                     "preco_pacote": preco_pac,
                     "custo_unitario": custo_unit,
+                    "estimativa": estimativa_bruta,
                 }
             )
 
@@ -208,8 +217,8 @@ def aceitar_prato(
             """
             INSERT INTO pratos (
                 chave, nome, status, porcoes_receita, porcoes_delivery, porcoes_efetivas,
-                custo_total_exato, custo_compras, preco_definido, aceito_em, atualizado_em
-            ) VALUES (?, ?, 'aceito', ?, ?, ?, ?, ?, NULL, ?, ?)
+                custo_total_exato, custo_compras, preco_definido, url_receita, aceito_em, atualizado_em
+            ) VALUES (?, ?, 'aceito', ?, ?, ?, ?, ?, NULL, ?, ?, ?)
             """,
             (
                 normalizar_chave(analise.prato),
@@ -219,6 +228,7 @@ def aceitar_prato(
                 str(analise.porcoes_efetivas),
                 str(custo_total_exato),
                 str(custo_compras),
+                analise.url_receita,
                 agora,
                 agora,
             ),
@@ -273,8 +283,8 @@ def aceitar_prato(
                 """
                 INSERT INTO compras_prato (
                     prato_id, ingrediente, base, quantidade_pacote, quantidade_usada,
-                    sobra, preco_pacote, custo_unitario, efetivada
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
+                    sobra, preco_pacote, custo_unitario, efetivada, estimativa
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
                 """,
                 (
                     prato_id,
@@ -285,6 +295,7 @@ def aceitar_prato(
                     str(compra["sobra"]),
                     str(compra["preco_pacote"]),
                     str(compra["custo_unitario"]),
+                    1 if compra["estimativa"] else 0,
                 ),
             )
             con.execute(
@@ -336,6 +347,11 @@ def aceitar_prato(
                 "usado_na_receita": _quantidade(c["quantidade_usada"], c["base"]),
                 "sobra_para_outros_pratos": _quantidade(c["sobra"], c["base"]),
                 "preco_pacote": em_reais(c["preco_pacote"]),
+                "origem_preco": (
+                    "estimado pela web (confirmar no mercado)"
+                    if c["estimativa"]
+                    else "informado pela Dona Maria"
+                ),
             }
             for c in compras_validadas
         ],
@@ -345,6 +361,16 @@ def aceitar_prato(
         "custo_por_porcao": em_reais(cmv_por_porcao),
         "aviso": _AVISO_CUSTOS_FORA,
     }
+    if analise.url_receita:
+        resultado["url_receita"] = analise.url_receita
+    if analise.conversoes_caseiras:
+        resultado["conversoes_medidas"] = [c.observacao for c in analise.conversoes_caseiras]
+    estimadas = [c["ingrediente"] for c in compras_validadas if c["estimativa"]]
+    if estimadas:
+        resultado["aviso_estimativa"] = (
+            f"Há compra(s) com preço estimado pela web ({', '.join(estimadas)}). "
+            "Confirme o valor real no mercado antes de fechar o cardápio."
+        )
     avisos_extra = [
         f"{r.rotulo} tem ressalva ({r.frase_original}), confirmada por ela para {analise.prato}."
         for r in analise.ressalvas_confirmadas
@@ -458,8 +484,12 @@ def calcular_precos(banco: str | Path, nome_prato: str) -> dict[str, Any]:
 
     prec = calcular_cmv_e_precos(prato.custo_total_exato, prato.porcoes_efetivas)
     itens = estado.itens_do_prato(None, prato.id)
-    detalhamento = [
-        {
+    compras = estado.compras_do_prato(None, prato.id)
+    estimadas_chaves = {normalizar_chave(c.ingrediente) for c in compras if c.estimativa}
+    detalhamento: list[dict[str, str]] = []
+    estimadas_nomes: list[str] = []
+    for item in itens:
+        linha_det: dict[str, str] = {
             "ingrediente": item.ingrediente,
             "origem": item.origem,
             "subtotal": em_reais(item.subtotal_exato),
@@ -468,8 +498,10 @@ def calcular_precos(banco: str | Path, nome_prato: str) -> dict[str, Any]:
                 f"{em_reais_exato(item.custo_unitario)} por {item.base} = {em_reais(item.subtotal_exato)}"
             ),
         }
-        for item in itens
-    ]
+        if item.origem == "compra" and normalizar_chave(item.ingrediente) in estimadas_chaves:
+            linha_det["observacao"] = "preço estimado pela web — confirmar no mercado"
+            estimadas_nomes.append(item.ingrediente)
+        detalhamento.append(linha_det)
     resposta: dict[str, Any] = {
         "situacao": "calculado",
         "prato": prato.nome,
@@ -495,6 +527,13 @@ def calcular_precos(banco: str | Path, nome_prato: str) -> dict[str, Any]:
         ],
         "aviso": _AVISO_CUSTOS_FORA,
     }
+    if prato.url_receita:
+        resposta["url_receita"] = prato.url_receita
+    if estimadas_nomes:
+        resposta["aviso_estimativa"] = (
+            f"Há compra(s) com preço estimado pela web ({', '.join(estimadas_nomes)}). "
+            "Confirme o valor real no mercado antes de fechar o cardápio."
+        )
     if itens:
         soma_arredondada = sum((centavos(i.subtotal_exato) for i in itens), Decimal("0"))
         if soma_arredondada != centavos(prec.custo_total_exato):
@@ -593,6 +632,8 @@ def consultar_cardapio(banco: str | Path) -> dict[str, Any]:
             "custo_por_porcao": em_reais(prec.cmv_por_porcao_exato),
             "preco_minimo": em_reais(prec.minimo.preco),
         }
+        if prato.url_receita:
+            item_prato["url_receita"] = prato.url_receita
         if prato.preco_definido is not None:
             preco_val, taxa, lucro, margem = avaliar_preco_escolhido(prec.cmv_por_porcao_exato, prato.preco_definido)
             item_prato["preco_definido"] = em_reais(preco_val)
@@ -610,9 +651,16 @@ def consultar_cardapio(banco: str | Path) -> dict[str, Any]:
                     "ingrediente": c.ingrediente,
                     "pacote": _quantidade(c.quantidade_pacote, c.base),
                     "preco_pacote": em_reais(c.preco_pacote),
+                    "origem_preco": (
+                        "estimado pela web (confirmar no mercado)"
+                        if c.estimativa
+                        else "informado pela Dona Maria"
+                    ),
                 }
                 for c in compras
             ]
+            if any(c.estimativa for c in compras):
+                item_prato["aviso_estimativa"] = "Contém preço estimado pela web — confirmar no mercado."
         pratos_fmt.append(item_prato)
 
     return {

@@ -21,7 +21,7 @@ A memória nativa do Hermes é texto livre escrito pelo modelo, e não serve par
 
 - O banco vive em arquivo local: apagou `local/`, perdeu o histórico.
 - Se ela comprar uma embalagem de outro tamanho depois, precisa avisar para atualizar o registro (upsert).
-- Esquemas evoluem por migração quando novas tabelas entrarem na etapa 4.
+- Esquemas evoluem por migração idempotente (`_migrar_esquema` em `Estado.__init__`, usando `PRAGMA table_info` + `ALTER TABLE`). Na etapa 5 entraram `pratos.url_receita` e `compras_prato.estimativa` ([ADR-0010](0010-busca-web-medidas-caseiras-e-estimativas.md)).
 
 ## Mudaria quando
 

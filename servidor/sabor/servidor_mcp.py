@@ -18,6 +18,7 @@ from sabor.cardapio import (
     desfazer_prato as _desfazer_prato,
 )
 from sabor.consulta import consultar
+from sabor.medidas import eh_a_gosto
 from sabor.viabilidade import (
     avaliar_receita as _avaliar_receita,
     registrar_peso_de_unidade as _registrar_peso_de_unidade,
@@ -51,8 +52,16 @@ class IngredienteReceita(BaseModel):
     """Um ingrediente usado na receita, com quantidade e unidade."""
 
     ingrediente: str = Field(description='Nome do ingrediente. Exemplo: "peito de frango".')
-    quantidade: float = Field(description="Quantidade usada na receita. Exemplo: 500.")
-    unidade: str = Field(description='Unidade da quantidade: "g", "kg", "ml", "L" ou "un".')
+    quantidade: float = Field(
+        description='Quantidade usada na receita. Exemplo: 500. Para "a gosto", use 1.'
+    )
+    unidade: str = Field(
+        description=(
+            'Unidade: padrão ("g", "kg", "ml", "L", "un") ou medida caseira '
+            '("xícara", "copo", "colher de sopa", "colher de sobremesa", "colher de chá", '
+            '"colher de café", "pitada", "fio", "dente", "maço", "ramo", "folha", "punhado", "a gosto").'
+        )
+    )
 
 
 class CompraIngrediente(BaseModel):
@@ -62,6 +71,13 @@ class CompraIngrediente(BaseModel):
     quantidade_pacote: float = Field(description="Tamanho do pacote inteiro que ela vai comprar. Exemplo: 500.")
     unidade: str = Field(description='Unidade do pacote: "g", "kg", "ml", "L" ou "un".')
     preco_pacote: float = Field(description="Preço total pago pelo pacote inteiro, em reais. Exemplo: 10.0.")
+    estimativa: bool = Field(
+        default=False,
+        description=(
+            "True se o preço do pacote foi estimado pela web (ainda não confirmado no mercado pela Dona Maria). "
+            "False se ela informou o preço."
+        ),
+    )
 
 
 @servidor.tool()
@@ -76,7 +92,13 @@ def consultar_despensa(
     ] = 0,
     unidade: Annotated[
         str,
-        Field(description='Unidade da quantidade: "g", "kg", "ml", "L" ou "un". Vazio se não há quantidade.'),
+        Field(
+            description=(
+                'Unidade: padrão ("g", "kg", "ml", "L", "un") ou medida caseira '
+                '("xícara", "colher de sopa", "colher de chá", "dente", "pitada", "a gosto"). '
+                "Vazio se não há quantidade."
+            )
+        ),
     ] = "",
 ) -> dict[str, Any]:
     """Consulta a despensa da Dona Maria: estoque, reservas, saldo disponível e custo de uma quantidade.
@@ -86,10 +108,11 @@ def consultar_despensa(
     - Só `ingrediente`: mostra esse item.
     - `ingrediente`, `quantidade` e `unidade`: calcula quanto custa essa quantidade.
     """
+    qtd_arg = 1 if (not quantidade and eh_a_gosto(unidade)) else (quantidade or None)
     return consultar(
         caminho_da_planilha(),
         ingrediente or None,
-        quantidade or None,
+        qtd_arg,
         unidade or None,
         banco=caminho_do_banco(),
     )
@@ -186,6 +209,13 @@ def avaliar_receita(
             "Só preencha depois que ela confirmar na conversa."
         ),
     ] = (),
+    url_receita: Annotated[
+        str,
+        Field(
+            description="Link http/https da receita encontrada na web. "
+            "Deixe vazio se a receita foi digitada sem link."
+        ),
+    ] = "",
 ) -> dict[str, Any]:
     """Avalia se a Dona Maria consegue fazer um prato, considerando reservas e estoque extra."""
     return _avaliar_receita(
@@ -197,6 +227,7 @@ def avaliar_receita(
         exigencias,
         porcoes_delivery or None,
         list(ressalvas_confirmadas),
+        url_receita=url_receita or None,
     )
 
 
@@ -233,6 +264,13 @@ def aceitar_prato(
             "Deixe vazio se não falta comprar nada."
         ),
     ] = (),
+    url_receita: Annotated[
+        str,
+        Field(
+            description="Link http/https da receita encontrada na web. "
+            "Deixe vazio se a receita foi digitada sem link."
+        ),
+    ] = "",
 ) -> dict[str, Any]:
     """Aceita um prato no cardápio: reconfere tudo, reserva o estoque e desconta compras em transação."""
     return _aceitar_prato(
@@ -245,6 +283,7 @@ def aceitar_prato(
         porcoes_delivery or None,
         list(ressalvas_confirmadas),
         [item.model_dump() for item in compras],
+        url_receita=url_receita or None,
     )
 
 

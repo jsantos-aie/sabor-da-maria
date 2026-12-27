@@ -48,6 +48,13 @@ Na raiz deste repositório:
 
 O script cria uma cópia limpa (o Hermes recusa pastas com links simbólicos), instala o perfil `sabor-da-maria` em `~/.hermes/profiles/`, para o gateway manual antigo se estiver rodando ([ADR-0002](adr/0002-perfil-hermes-sem-fork-e-servidor-mcp.md)) e prepara o ambiente do servidor.
 
+O `conferir-perfil.sh` valida que o servidor MCP `sabor` responde com as 9 ferramentas e que, entre as ferramentas nativas do Hermes, **apenas `web`** (`web_search` / `web_extract`) está ligada ([ADR-0010](adr/0010-busca-web-medidas-caseiras-e-estimativas.md)). Saída esperada no final:
+
+```text
+== Ferramentas do Hermes ligadas na conversa
+Apenas 'web' (busca e leitura de páginas) + servidor MCP 'sabor'.
+```
+
 > Reinstale rodando `./instalacao/instalar-perfil.sh` sempre que mudar o código, o `SOUL.md` ou o `config.yaml`. A pasta `local/` (SQLite) é preservada.
 
 ## 6. Chave do modelo
@@ -89,7 +96,7 @@ cd ~/.hermes/hermes-agent && UV_NO_CONFIG=1 uv audit --frozen
 
 No `hermes doctor`, avisos de Chromium, `computer_use` e chaves opcionais (Discord, X, geração de imagem) são esperados.
 
-Situação em 2026-12-26 (fechamento da etapa 4):
+Situação em 2026-12-27 (fechamento da etapa 5):
 
 | Onde | Resultado |
 | :--- | :--- |

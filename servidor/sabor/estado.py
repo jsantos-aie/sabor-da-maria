@@ -73,6 +73,7 @@ class PratoAceito:
     preco_definido: Decimal | None
     aceito_em: str
     atualizado_em: str
+    url_receita: str | None = None
 
 
 @dataclass(frozen=True)
@@ -97,6 +98,7 @@ class CompraPrato:
     preco_pacote: Decimal
     custo_unitario: Decimal
     efetivada: bool
+    estimativa: bool = False
 
 
 @dataclass(frozen=True)
@@ -146,6 +148,7 @@ CREATE TABLE IF NOT EXISTS pratos (
     custo_total_exato TEXT NOT NULL,
     custo_compras TEXT NOT NULL,
     preco_definido TEXT,
+    url_receita TEXT,
     aceito_em TEXT NOT NULL,
     atualizado_em TEXT NOT NULL
 );
@@ -169,7 +172,8 @@ CREATE TABLE IF NOT EXISTS compras_prato (
     sobra TEXT NOT NULL,
     preco_pacote TEXT NOT NULL,
     custo_unitario TEXT NOT NULL,
-    efetivada INTEGER NOT NULL DEFAULT 0 CHECK (efetivada IN (0, 1))
+    efetivada INTEGER NOT NULL DEFAULT 0 CHECK (efetivada IN (0, 1)),
+    estimativa INTEGER NOT NULL DEFAULT 0 CHECK (estimativa IN (0, 1))
 );
 CREATE TABLE IF NOT EXISTS itens_prato (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -212,7 +216,23 @@ def _row_para_prato(linha: sqlite3.Row) -> PratoAceito:
         preco_definido=None if linha["preco_definido"] is None else para_decimal(linha["preco_definido"]),
         aceito_em=linha["aceito_em"],
         atualizado_em=linha["atualizado_em"],
+        url_receita=linha["url_receita"],
     )
+
+
+def _colunas(con: sqlite3.Connection, tabela: str) -> set[str]:
+    return {linha["name"] for linha in con.execute(f"PRAGMA table_info({tabela})").fetchall()}
+
+
+def _migrar_esquema(con: sqlite3.Connection) -> None:
+    """Adiciona colunas novas em bancos criados em etapas anteriores (idempotente)."""
+    if "url_receita" not in _colunas(con, "pratos"):
+        con.execute("ALTER TABLE pratos ADD COLUMN url_receita TEXT")
+    if "estimativa" not in _colunas(con, "compras_prato"):
+        con.execute(
+            "ALTER TABLE compras_prato "
+            "ADD COLUMN estimativa INTEGER NOT NULL DEFAULT 0 CHECK (estimativa IN (0, 1))"
+        )
 
 
 class Estado:
@@ -224,6 +244,7 @@ class Estado:
         with closing(self._conectar()) as con:
             with con:
                 con.executescript(_DDL)
+                _migrar_esquema(con)
 
     def _conectar(self) -> sqlite3.Connection:
         con = sqlite3.connect(self.caminho)
@@ -627,7 +648,7 @@ class Estado:
     def compras_do_prato(self, con: sqlite3.Connection | None, prato_id: int) -> tuple[CompraPrato, ...]:
         sql = """
             SELECT id, prato_id, ingrediente, base, quantidade_pacote, quantidade_usada,
-                   sobra, preco_pacote, custo_unitario, efetivada
+                   sobra, preco_pacote, custo_unitario, efetivada, estimativa
             FROM compras_prato WHERE prato_id = ?
         """
         if con is not None:
@@ -647,6 +668,7 @@ class Estado:
                 preco_pacote=para_decimal(linha["preco_pacote"]),
                 custo_unitario=para_decimal(linha["custo_unitario"]),
                 efetivada=bool(linha["efetivada"]),
+                estimativa=bool(linha["estimativa"]),
             )
             for linha in linhas
         )

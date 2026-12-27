@@ -445,3 +445,71 @@ def test_analisar_receita_retorna_decimais_exatos_e_respeita_reservas(tmp_path):
     assert analise.falta_comprar[0].ingrediente == "Peito de frango"
     assert analise.falta_comprar[0].quantidade == Decimal("200")
     assert analise.falta_comprar[0].base == "g"
+
+
+def test_avaliar_receita_valida_e_exibe_url_receita(tmp_path):
+    banco = tmp_path / "sabor.db"
+    registrar_resposta_cozinha(banco, "equipamento", "fogão", "sim", "Tenho fogão.")
+
+    ok = avaliar_receita(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Arroz soltinho",
+        porcoes_receita=4,
+        ingredientes=[{"ingrediente": "arroz branco", "quantidade": 300, "unidade": "g"}],
+        exigencias=["fogão"],
+        url_receita="https://exemplo.com/arroz",
+    )
+    assert ok["situacao"] == "viavel"
+    assert ok["url_receita"] == "https://exemplo.com/arroz"
+    assert not _tem_numero(ok)
+
+    sem_url = avaliar_receita(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Arroz simples",
+        porcoes_receita=4,
+        ingredientes=[{"ingrediente": "arroz branco", "quantidade": 300, "unidade": "g"}],
+        exigencias=["fogão"],
+    )
+    assert "url_receita" not in sem_url
+
+    for ruim in ("tudogostoso.com.br", "ftp://exemplo.com/a", "texto solto", "https://exemplo.com/a b"):
+        erro = avaliar_receita(
+            PLANILHA_REAL,
+            banco,
+            nome_prato="Arroz inválido",
+            porcoes_receita=4,
+            ingredientes=[{"ingrediente": "arroz branco", "quantidade": 300, "unidade": "g"}],
+            exigencias=["fogão"],
+            url_receita=ruim,
+        )
+        assert erro["situacao"] == "erro_no_pedido", ruim
+        assert not _tem_numero(erro)
+
+
+def test_avaliar_receita_converte_medidas_caseiras_e_a_gosto(tmp_path):
+    banco = tmp_path / "sabor.db"
+    registrar_resposta_cozinha(banco, "equipamento", "fogão", "sim", "Tenho fogão.")
+
+    resposta = avaliar_receita(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Massa caseira",
+        porcoes_receita=4,
+        ingredientes=[
+            {"ingrediente": "farinha de trigo", "quantidade": 2, "unidade": "xícara"},
+            {"ingrediente": "óleo de soja", "quantidade": 2, "unidade": "colher de sopa"},
+            {"ingrediente": "alho", "quantidade": 2, "unidade": "dente"},
+            {"ingrediente": "sal", "quantidade": 0, "unidade": "a gosto"},
+        ],
+        exigencias=["fogão"],
+    )
+    assert resposta["situacao"] == "viavel"
+    despensa = {item["ingrediente"]: item["precisa"] for item in resposta["tem_na_despensa"]}
+    assert despensa["Farinha de trigo"] == "240 g"
+    assert despensa["Óleo de soja"] == "30 ml"
+    assert despensa["Alho"] == "10 g"
+    assert despensa["Sal"] == "3 g"
+    assert len(resposta["conversoes_medidas"]) == 4
+    assert not _tem_numero(resposta)

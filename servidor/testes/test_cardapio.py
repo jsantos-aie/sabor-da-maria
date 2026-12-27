@@ -501,3 +501,90 @@ def test_desfazer_sem_compras_marca_ja_comprou_nao_se_aplica(tmp_path):
     assert desfeito["situacao"] == "desfeito"
     assert desfeito["ja_comprou"] == "nao_se_aplica"
     assert not _tem_numero(desfeito)
+
+
+def test_aceitar_com_url_medidas_caseiras_e_preco_estimado(tmp_path):
+    from sabor.cardapio import consultar_cardapio
+
+    banco = tmp_path / "sabor.db"
+    _preparar_fogao(banco)
+    url = "https://exemplo.com/frango-ao-molho"
+
+    aceito = aceitar_prato(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Frango ao molho",
+        porcoes_receita=4,
+        ingredientes=[
+            {"ingrediente": "peito de frango", "quantidade": 500, "unidade": "g"},
+            {"ingrediente": "óleo de soja", "quantidade": 2, "unidade": "colher de sopa"},
+            {"ingrediente": "sal", "quantidade": 0, "unidade": "a gosto"},
+            {"ingrediente": "creme de leite", "quantidade": 200, "unidade": "g"},
+        ],
+        exigencias=["fogão"],
+        compras=[
+            {
+                "ingrediente": "creme de leite",
+                "quantidade_pacote": 200,
+                "unidade": "g",
+                "preco_pacote": 4.00,
+                "estimativa": True,
+            }
+        ],
+        url_receita=url,
+    )
+    assert aceito["situacao"] == "aceito"
+    assert aceito["url_receita"] == url
+    assert len(aceito["conversoes_medidas"]) == 2
+    assert aceito["compras"][0]["origem_preco"] == "estimado pela web (confirmar no mercado)"
+    assert "estimado" in aceito["aviso_estimativa"].lower()
+    assert not _tem_numero(aceito)
+
+    precos = calcular_precos(banco, "Frango ao molho")
+    assert precos["url_receita"] == url
+    assert "estimado" in precos["aviso_estimativa"].lower()
+    det_compra = next(d for d in precos["detalhamento_custo"] if d["origem"] == "compra")
+    assert "estimado" in det_compra["observacao"].lower()
+    assert not _tem_numero(precos)
+
+    cardapio = consultar_cardapio(banco)
+    prato = cardapio["pratos_aceitos"][0]
+    assert prato["url_receita"] == url
+    assert prato["compras"][0]["origem_preco"] == "estimado pela web (confirmar no mercado)"
+    assert "estimado" in prato["aviso_estimativa"].lower()
+    assert not _tem_numero(cardapio)
+
+
+def test_compra_nao_estimada_nao_exibe_aviso_estimativa(tmp_path):
+    from sabor.cardapio import consultar_cardapio
+
+    banco = tmp_path / "sabor.db"
+    _preparar_fogao(banco)
+
+    aceito = aceitar_prato(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Frango cremoso confirmado",
+        porcoes_receita=2,
+        ingredientes=[{"ingrediente": "creme de leite", "quantidade": 200, "unidade": "g"}],
+        exigencias=["fogão"],
+        compras=[
+            {
+                "ingrediente": "creme de leite",
+                "quantidade_pacote": 200,
+                "unidade": "g",
+                "preco_pacote": 4.00,
+            }
+        ],
+    )
+    assert aceito["situacao"] == "aceito"
+    assert aceito["compras"][0]["origem_preco"] == "informado pela Dona Maria"
+    assert "aviso_estimativa" not in aceito
+
+    precos = calcular_precos(banco, "Frango cremoso confirmado")
+    assert "aviso_estimativa" not in precos
+
+    cardapio = consultar_cardapio(banco)
+    prato = cardapio["pratos_aceitos"][0]
+    assert prato["compras"][0]["origem_preco"] == "informado pela Dona Maria"
+    assert "aviso_estimativa" not in prato

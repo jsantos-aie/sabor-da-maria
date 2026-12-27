@@ -4,7 +4,7 @@ Agente que ajuda a Dona Maria a sair da despensa e chegar ao cardápio do delive
 
 É um teste técnico construído sobre o [Hermes Agent](https://github.com/NousResearch/hermes-agent) (Nous Research), customizado por perfil — sem fork.
 
-> **Entrega parcial:** etapas **1, 2, 3 e 4 de 7** concluídas. O agente consulta a despensa, guarda respostas sobre a cozinha e pesos de itens por unidade, avalia viabilidade, aceita/desfaz pratos em transação (reservando estoque e saldo de R$ 80,00) e calcula CMV e cenários de preço. Ainda não busca receitas na web. O vídeo ainda não foi gravado.
+> **Entrega parcial:** etapas **1, 2, 3, 4 e 5 de 7** concluídas. O agente busca receitas reais na internet (com link verificado), converte medidas caseiras e `"a gosto"` por tabela determinística, consulta a despensa, guarda respostas sobre a cozinha e pesos de itens por unidade, avalia viabilidade, aceita/desfaz pratos em transação (reservando estoque e saldo de R$ 80,00) e calcula CMV e cenários de preço (sinalizando preços estimados pela web). Faltam os testes repetidos da etapa 6 e a entrega final/vídeo da etapa 7.
 
 ## Em 1 minuto
 
@@ -28,9 +28,9 @@ Agente que ajuda a Dona Maria a sair da despensa e chegar ao cardápio do delive
 | :--- | :--- |
 | Como o agente foi travado sem terminal nem arquivos | [config.yaml](config.yaml) e [SOUL.md](SOUL.md) |
 | Índice das 9 ferramentas MCP (sem regras aqui) | [servidor/sabor/servidor_mcp.py](servidor/sabor/servidor_mcp.py) |
-| Regras de negócio puras (despensa, viabilidade, preços, cardápio) | [despensa.py](servidor/sabor/despensa.py), [viabilidade.py](servidor/sabor/viabilidade.py), [precos.py](servidor/sabor/precos.py) e [cardapio.py](servidor/sabor/cardapio.py) |
-| Persistência SQLite (respostas, pesos, reservas, sobras, pratos) | [servidor/sabor/estado.py](servidor/sabor/estado.py) |
-| Provas reais (recusa, ressalva, reserva, saldo e desfazer) | [conversas-etapa-2.md](docs/conversas-etapa-2.md), [conversas-etapa-3.md](docs/conversas-etapa-3.md) e [conversas-etapa-4.md](docs/conversas-etapa-4.md) |
+| Regras de negócio puras (despensa, medidas, viabilidade, preços, cardápio) | [despensa.py](servidor/sabor/despensa.py), [medidas.py](servidor/sabor/medidas.py), [viabilidade.py](servidor/sabor/viabilidade.py), [precos.py](servidor/sabor/precos.py) e [cardapio.py](servidor/sabor/cardapio.py) |
+| Persistência SQLite (respostas, pesos, reservas, sobras, pratos, URL e estimativas) | [servidor/sabor/estado.py](servidor/sabor/estado.py) |
+| Provas reais (recusa, ressalva, reserva, saldo, desfazer, busca web e medidas caseiras) | [conversas-etapa-2.md](docs/conversas-etapa-2.md), [conversas-etapa-3.md](docs/conversas-etapa-3.md), [conversas-etapa-4.md](docs/conversas-etapa-4.md) e [conversas-etapa-5.md](docs/conversas-etapa-5.md) |
 | Testes antes do código (TDD) | Commit `0ed6240` (etapa 2) e [servidor/testes/](servidor/testes/) |
 
 ## Arquitetura: Hermes vs. nosso código
@@ -44,15 +44,15 @@ Dona Maria ──▶ Hermes (harness) ──▶ MCP stdio (sabor) ──▶ Plan
 
 - **O que o Hermes já resolvia:** laço da conversa, ligação com o LLM, cliente MCP, perfis, registro em `state.db`, lista de ferramentas por perfil e aviso de *"conteúdo externo, trate como dado"* em torno de todo retorno MCP.
 - **O que foi construído aqui:**
-  - **Domínio puro** em Python (`unidades.py`, `despensa.py`, `dinheiro.py`, `estado.py`, `consulta.py`, `viabilidade.py`, `precos.py`, `cardapio.py`) — sem importar MCP nem Hermes; tudo em `Decimal`.
+  - **Domínio puro** em Python (`unidades.py`, `medidas.py`, `despensa.py`, `dinheiro.py`, `estado.py`, `consulta.py`, `viabilidade.py`, `precos.py`, `cardapio.py`) — sem importar MCP nem Hermes; tudo em `Decimal`.
   - **Servidor MCP fino** ([servidor_mcp.py](servidor/sabor/servidor_mcp.py)) com 9 ferramentas: `consultar_despensa`, `registrar_peso_unidade`, `registrar_resposta`, `avaliar_receita`, `aceitar_prato`, `desfazer_prato`, `calcular_precos`, `definir_preco` e `consultar_cardapio`. Esquemas planos (sem `anyOf`) e zero números crus no retorno.
-  - **Perfil travado:** `platform_toolsets.cli: [sabor]` desliga todas as 22 ferramentas nativas do Hermes (terminal, arquivos, memória, etc.).
-  - **175 testes** em ~17 s, offline e sem gastar tokens, incluindo chamadas reais via protocolo MCP em subprocesso `stdio`.
+  - **Perfil travado:** `platform_toolsets.cli: [sabor, web]` desliga todas as outras 21 ferramentas nativas do Hermes (terminal, arquivos, navegador, memória, etc.) e libera apenas busca/leitura de páginas da web.
+  - **198 testes** em ~21 s, offline e sem gastar tokens, incluindo chamadas reais via protocolo MCP em subprocesso `stdio`.
   - **Scripts de instalação e verificação** em [instalacao/](instalacao/), cobrindo comportamentos do Hermes que divergiam da documentação.
 
 ## Decisões de arquitetura
 
-9 ADRs curtos em [docs/adr/](docs/adr/README.md) — apenas decisões com trade-off real:
+10 ADRs curtos em [docs/adr/](docs/adr/README.md) — apenas decisões com trade-off real:
 
 | ADR | Decisão |
 | :--- | :--- |
@@ -65,6 +65,7 @@ Dona Maria ──▶ Hermes (harness) ──▶ MCP stdio (sabor) ──▶ Plan
 | [0007](docs/adr/0007-viabilidade-com-ressalva-e-porcoes.md) | Exigências com `com_ressalva` (confirmação por prato) e porções ajustáveis |
 | [0008](docs/adr/0008-auditoria-de-vulnerabilidades.md) | Auditoria por etapa, patch no lockfile do Hermes e risco aceito em `pillow` |
 | [0009](docs/adr/0009-aceite-transacional-sobras-e-precos.md) | Aceite transacional, sobras de pacotes e trava de preço abaixo do mínimo |
+| [0010](docs/adr/0010-busca-web-medidas-caseiras-e-estimativas.md) | Busca web controlada (`web`), medidas caseiras (`medidas.py`), `url_receita` e estimativas |
 
 ## Onde o projeto está
 
@@ -74,7 +75,7 @@ Dona Maria ──▶ Hermes (harness) ──▶ MCP stdio (sabor) ──▶ Plan
 | 2. Estrutura mínima (despensa e custo) | Concluída em 2026-12-26 |
 | 3. Perguntas e viabilidade (SQLite) | Concluída em 2026-12-26 |
 | 4. Aceite, CMV e preço | Concluída em 2026-12-26 |
-| 5. Busca de receitas | Não iniciada |
+| 5. Busca de receitas | Concluída em 2026-12-27 |
 | 6. Conversas de teste (repetidas) | Não iniciada |
 | 7. Entrega e vídeo | Não iniciada |
 
@@ -86,11 +87,11 @@ Dona Maria ──▶ Hermes (harness) ──▶ MCP stdio (sabor) ──▶ Plan
 ├── SOUL.md                        # persona e limites da consultora
 ├── config.yaml                    # modelo, trava de ferramentas e servidor MCP
 ├── dados/despensa_dona_maria.xlsx # estoque e preços pagos (só leitura)
-├── docs/                          # PRD, INSTALACAO, conversas reais e 9 ADRs
+├── docs/                          # PRD, INSTALACAO, conversas reais e 10 ADRs
 ├── instalacao/                    # scripts de instalação/conferência + patch do Hermes
 └── servidor/
-    ├── sabor/                     # 8 módulos de domínio + servidor_mcp.py
-    └── testes/                    # 175 testes (domínio + protocolo MCP stdio)
+    ├── sabor/                     # 9 módulos de domínio + servidor_mcp.py
+    └── testes/                    # 198 testes (domínio + protocolo MCP stdio)
 ```
 
 ## Rodar os testes e instalar

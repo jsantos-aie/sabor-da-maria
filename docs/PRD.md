@@ -216,8 +216,8 @@ Não guarda nada entre conversas, não avalia receita e não calcula CMV. A plan
 
 **Pronto quando:**
 
-- [ ] Toda receita sugerida tem um link que abre.
-- [ ] Se a página não cita o equipamento, o agente deduz pelo modo de preparo e confirma com ela.
+- [x] Toda receita sugerida tem um link que abre.
+- [x] Se a página não cita o equipamento, o agente deduz pelo modo de preparo e confirma com ela.
 
 ## Etapa 6: conversas de teste
 

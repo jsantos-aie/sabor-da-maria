@@ -8,13 +8,13 @@ model:
   default: "gemini-4-neon"
   provider: "gemini"
 
-# O agente só enxerga as ferramentas do servidor do projeto.
-# Uma lista que cita um servidor MCP liga só esse servidor, e nenhuma ferramenta do Hermes.
+# O agente enxerga apenas o servidor MCP do projeto e a busca/leitura de páginas da web.
+# Nenhuma outra ferramenta nativa do Hermes (terminal, arquivos, navegador, memória) fica ligada.
 platform_toolsets:
-  cli: [sabor]
+  cli: [sabor, web]
 
-# Com uma ferramenta só, a busca de ferramentas do Hermes não ajuda: ela esconde o esquema
-# atrás de duas chamadas extras (tool_describe e tool_call). Desligada, o modelo vê a ferramenta direto.
+# Com poucas ferramentas, a busca de ferramentas do Hermes não ajuda: ela esconde o esquema
+# atrás de chamadas extras (tool_describe e tool_call). Desligada, o modelo vê tudo direto.
 tools:
   tool_search:
     enabled: off
