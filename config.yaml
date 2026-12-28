@@ -3,10 +3,10 @@
 # Versão do formato de configuração do Hermes 1.1. Sem ela o Hermes trata o arquivo como antigo.
 _config_version: 61
 
-# Modelo provisório. A escolha definitiva sai das conversas de teste da etapa 6.
+# Modelo escolhido nas baterias repetidas da etapa 6 (docs/avaliacao-etapa-6.md e ADR-0012).
 model:
-  default: "gemini-4-neon"
-  provider: "gemini"
+  default: "claude-haiku-5-5"
+  provider: "anthropic"
 
 # O agente enxerga apenas o servidor MCP do projeto e a busca/leitura de páginas da web.
 # Nenhuma outra ferramenta nativa do Hermes (terminal, arquivos, navegador, memória) fica ligada.

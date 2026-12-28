@@ -146,14 +146,33 @@ def _chamar_hermes(
     if resume_session:
         cmd.extend(["--resume", resume_session])
 
-    proc = subprocess.run(
-        cmd,
-        input=prompt,
-        text=True,
-        capture_output=True,
-        timeout=budget_s + 45,
-        check=False,
-    )
+    try:
+        proc = subprocess.run(
+            cmd,
+            input=prompt,
+            text=True,
+            capture_output=True,
+            timeout=budget_s + 45,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        duracao = time.time() - inicio_wall
+        sid = resume_session
+        if not sid and STATE_DB.exists():
+            with sqlite3.connect(STATE_DB) as con:
+                row = con.execute(
+                    "SELECT id FROM sessions WHERE started_at >= ? ORDER BY started_at DESC LIMIT 1",
+                    (inicio_wall - 2,),
+                ).fetchone()
+                if row:
+                    sid = row[0]
+        return {
+            "returncode": 124,
+            "latencia_s": round(duracao, 2),
+            "session_id": sid,
+            "resposta": "",
+            "stderr": f"TimeoutExpired after {budget_s + 45}s",
+        }
     duracao = time.time() - inicio_wall
     combinado = (proc.stdout or "") + "\n" + (proc.stderr or "")
     m_sid = _RE_SESSION.search(combinado)

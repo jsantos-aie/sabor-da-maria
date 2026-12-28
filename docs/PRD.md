@@ -232,6 +232,11 @@ Cada conversa roda mais de uma vez, porque o modelo varia. As críticas precisam
 | Muda de ideia depois do aceite | Estoque ou saldo errado | Sim |
 | Diz só "pode ser" | Tratar como aceite sem confirmar | Não |
 
+**Pronto quando:**
+
+- [x] Bateria repetida (3 rodadas × 6 cenários) executada nos 4 modelos via `avaliacao/rodar_etapa6.py`, auditando SQLite, tool calling e texto final ([avaliacao-etapa-6.md](avaliacao-etapa-6.md)).
+- [x] Modelo escolhido (`claude-haiku-5-5`, [ADR-0012](adr/0012-escolha-do-modelo-e-fronteira-do-fluxo.md)) passou `18/18` (`15/15` críticos, `0` erros de tool calling, `US$ 0,0173`).
+
 ## Etapa 7: entrega
 
 - README: o que o Hermes já resolvia, o que foi construído, cada decisão com o que ela custa, e o que ainda falha.
@@ -253,9 +258,10 @@ Vários agentes, fila, nuvem, login, aplicativo próprio e controle de vendas. �
 | Estado no SQLite, e não na memória do Hermes | A memória é texto que o modelo escreve. Saldo precisa ser exato | Um banco para criar e migrar | Houver mais de uma pessoa usando |
 | Um agente só | Uma conversa e poucas ferramentas | O contexto cresce com a conversa | Os testes mostrarem erro de escolha |
 | Contexto enxuto sem `skills`/`tool_search` | ~4,7k tokens fixos; progressive disclosure fica nos dados (despensa, web, SQLite) sem risco de pular regra ([ADR-0011](adr/0011-context-engineering-memoria-e-progressive-disclosure.md)) | `SOUL.md` e 11 schemas vão em todo turno | Vários domínios, `SOUL.md` > ~150–200 linhas ou > ~25 tools |
+| Modelo padrão `claude-haiku-5-5` | `18/18` (`15/15` críticos, `0` erros de tool) empatado com Sonnet por `19,4×` menos custo ([ADR-0012](adr/0012-escolha-do-modelo-e-fronteira-do-fluxo.md)) | Prosa ocasionalmente mais direta que Sonnet | Feedback pedir tom mais elaborado (troca só no `config.yaml`) |
 
 ## 7. Em aberto
 
-1. Qual modelo usar. Decidir com as conversas da etapa 6, e não por preferência.
+Nenhuma decisão arquitetural em aberto. A escolha do modelo foi fechada na etapa 6 ([avaliacao-etapa-6.md](avaliacao-etapa-6.md), [ADR-0012](adr/0012-escolha-do-modelo-e-fronteira-do-fluxo.md)); resta apenas a etapa 7 (instalação em máquina limpa e vídeo).
 
 *(As decisões sobre equipamento com ressalva e porções por prato foram fechadas no [ADR-0007](adr/0007-viabilidade-com-ressalva-e-porcoes.md).)*

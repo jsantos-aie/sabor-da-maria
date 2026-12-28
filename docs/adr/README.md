@@ -15,10 +15,11 @@ Registramos aqui apenas decisões com **trade-off real** — escolhas triviais d
 | [0009](0009-aceite-transacional-sobras-e-precos.md) | Aceite transacional, sobras e trava de preço | `BEGIN IMMEDIATE`, `estoque_extra`, `ja_comprou` e `confirmar_prejuizo` |
 | [0010](0010-busca-web-medidas-caseiras-e-estimativas.md) | Busca web, medidas caseiras e estimativas | Toolset `web` apenas, `medidas.py`, `url_receita` e `estimativa` no SQLite |
 | [0011](0011-context-engineering-memoria-e-progressive-disclosure.md) | Context Engineering, memória e progressive disclosure | ~4,7k tokens fixos, 3 horizontes de memória e sem `skills`/`tool_search` |
+| [0012](0012-escolha-do-modelo-e-fronteira-do-fluxo.md) | Escolha do modelo e fronteira do fluxo agêntico | `claude-haiku-5-5` (18/18, 19,4× mais barato), fluxo livre + 2 guardrails futuros |
 
 ## Em aberto
 
-- **Qual modelo usar (PRD §7.2):** será decidido pelas conversas repetidas da etapa 6. Até lá, o perfil usa `gemini-4-neon`.
+Nenhuma decisão arquitetural em aberto. A escolha do modelo (PRD §7.1) foi fechada no [ADR-0012](0012-escolha-do-modelo-e-fronteira-do-fluxo.md) após o benchmark da etapa 6.
 
 ## Quando criar um novo ADR
 

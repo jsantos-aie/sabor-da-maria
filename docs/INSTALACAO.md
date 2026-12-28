@@ -63,7 +63,7 @@ Apenas 'web' (busca e leitura de páginas) + servidor MCP 'sabor'.
 cp ~/.hermes/profiles/sabor-da-maria/.env.EXAMPLE ~/.hermes/profiles/sabor-da-maria/.env
 ```
 
-Preencha `GOOGLE_API_KEY` (nunca entra no Git). O modelo provisório é `gemini-4-neon`, a decidir definitivamente na etapa 6.
+Preencha `ANTHROPIC_API_KEY` (nunca entra no Git). O modelo padrão é `claude-haiku-5-5`, escolhido no benchmark da etapa 6 ([avaliacao-etapa-6.md](avaliacao-etapa-6.md), [ADR-0012](adr/0012-escolha-do-modelo-e-fronteira-do-fluxo.md)).
 
 ## 7. Conversar e inspecionar
 
@@ -94,6 +94,15 @@ rm -f ~/.hermes/profiles/sabor-da-maria/local/sabor.db*
 
 > Ao trocar a planilha por outra diferente, zere `local/sabor.db` para não misturar reservas e pesos salvos da despensa anterior.
 
+### Reproduzir o benchmark da etapa 6
+
+```bash
+python avaliacao/rodar_etapa6.py --provedor anthropic --modelo claude-haiku-5-5 \
+  --rodadas 3 --servir-fixture-ip <IP_PUBLICO> --saida /tmp/etapa6_haiku.json
+```
+
+Resultados consolidados em [avaliacao-etapa-6.md](avaliacao-etapa-6.md).
+
 ## 8. Auditoria de segurança
 
 Executada antes de fechar cada etapa ([ADR-0008](adr/0008-auditoria-de-vulnerabilidades.md)):
@@ -106,7 +115,7 @@ cd ~/.hermes/hermes-agent && UV_NO_CONFIG=1 uv audit --frozen
 
 No `hermes doctor`, avisos de Chromium, `computer_use` e chaves opcionais (Discord, X, geração de imagem) são esperados.
 
-Situação em 2026-12-27 (fechamento da etapa 5):
+Situação em 2026-12-27 (fechamento da etapa 6):
 
 | Onde | Resultado |
 | :--- | :--- |
@@ -123,7 +132,8 @@ O `uv audit --frozen` do Hermes também aponta `pypdf` e `transformers`, que sã
 | Hermes Agent | 1.1.1 (2026.9.24), canal stable |
 | `uv` | 0.14.0 |
 | Python (servidor) | 3.14 |
-| Modelo (provisório) | `gemini-4-neon` (API do Gemini) |
+| Perfil `sabor-da-maria` | `0.6.0` |
+| Modelo (padrão) | `claude-haiku-5-5` (API da Anthropic) |
 | `mcp` | 2.4.1 |
 | `openpyxl` | 3.1.5 |
 | `pytest` | 9.2.0 |
