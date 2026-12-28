@@ -809,7 +809,6 @@ def consultar_cardapio(banco: str | Path) -> dict[str, Any]:
             {
                 "ingrediente": extra.ingrediente,
                 "disponivel": formatar_quantidade(extra.quantidade, extra.base),
-                "custo_unitario": f"{em_reais_exato(extra.custo_unitario)} por {extra.base}",
             }
             for extra in extras.values()
         ],

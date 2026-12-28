@@ -60,7 +60,7 @@ Um único arquivo de instruções ([SOUL.md](SOUL.md), 59 linhas / ~1,7k tokens)
 - **Trade-off:** regras de condução vão em todo turno; em troca, o custo é baixo e o modelo não pula travas críticas. ([ADR-0011](docs/adr/0011-context-engineering-memoria-e-progressive-disclosure.md))
 
 ### 3. Tools e MCP (`sabor` + `web`)
-As regras ficam em servidor MCP `stdio` com **9 ferramentas** ([servidor_mcp.py](servidor/sabor/servidor_mcp.py)): consulta à despensa, registro de pesos e respostas da cozinha, avaliação de receita, aceite/estorno transacional, cálculo/definição de preço e resumo do cardápio. Toda saída vem em **texto pronto** (zero números crus para evitar conta de cabeça) e os esquemas evitam `anyOf`.
+As regras ficam em servidor MCP `stdio` com **9 ferramentas** ([servidor_mcp.py](servidor/sabor/servidor_mcp.py)): consulta à despensa, registro de pesos e respostas da cozinha, avaliação de receita, aceite/estorno transacional, cálculo/definição de preço e resumo do cardápio. Toda saída vem em **texto pronto** (zero números crus para evitar conta de cabeça) e os parâmetros usam tipos simples (sem campos opcionais `null`/`anyOf`), evitando incompatibilidades entre provedores de LLM.
 
 Por segurança, **21 de 22 ferramentas nativas do Hermes ficam desligadas** (sem terminal, arquivos, navegador ou execução de código), mantendo apenas `web` com isolamento contra prompt injection. `tool_search` fica desligado porque há só 11 ferramentas no total.
 

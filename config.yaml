@@ -49,3 +49,9 @@ mcp_servers:
     tools:
       resources: false
       prompts: false
+
+# Plugin de guardrail no próprio perfil: valida valores monetários antes de exibir ou salvar
+# no histórico (hold_stream=True em transform_llm_output).
+plugins:
+  enabled:
+    - guardrail-financeiro

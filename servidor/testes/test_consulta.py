@@ -59,8 +59,6 @@ def test_sem_ingrediente_lista_a_despensa_inteira():
     assert frango == {
         "ingrediente": "Peito de frango",
         "em_estoque": "2000 g",
-        "custo_unitario": "R$ 0,014 por g",
-        "custo_unitario_vem_de": "R$ 28,00 pagos por 2000 g",
     }
 
 
@@ -68,15 +66,59 @@ def test_item_comprado_por_unidade_avisa_que_nao_tem_custo_por_peso():
     resposta = consultar(PLANILHA_REAL, "cobertura de chocolate")
     assert resposta["situacao"] == "encontrado"
     item = resposta["itens"][0]
-    assert item["custo_unitario"] == "R$ 79,90 por un"
+    assert item["preco_pago"] == "R$ 79,90 pagos por 1 un"
+    assert "custo_unitario" not in item
     assert "peso" in item["observacao"]
 
 
 def test_so_o_ingrediente_devolve_o_item_sem_calcular():
     resposta = consultar(PLANILHA_REAL, "azeite")
     assert resposta["situacao"] == "encontrado"
-    assert resposta["itens"][0]["custo_unitario"] == "R$ 0,06198 por ml"
+    item = resposta["itens"][0]
+    assert item["preco_pago"] == "R$ 30,99 pagos por 500 ml"
+    assert "custo_unitario" not in item
     assert "custo" not in resposta
+
+
+def test_listagem_e_consulta_sem_quantidade_nao_expoem_custo_unitario(tmp_path):
+    from sabor.cardapio import aceitar_prato, consultar_cardapio, desfazer_prato
+    from sabor.viabilidade import registrar_resposta_cozinha
+
+    banco = tmp_path / "sabor.db"
+    registrar_resposta_cozinha(banco, "equipamento", "fogão", "sim", "Tenho fogão.")
+    aceitar_prato(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Molho cremoso",
+        porcoes_receita=2,
+        ingredientes=[{"ingrediente": "creme de leite", "quantidade": 200, "unidade": "g"}],
+        exigencias=["fogão"],
+        compras=[
+            {
+                "ingrediente": "creme de leite",
+                "quantidade_pacote": 500,
+                "unidade": "g",
+                "preco_pacote": 10.00,
+            }
+        ],
+    )
+    desfazer_prato(banco, "Molho cremoso", ja_comprou=True)
+
+    lista = consultar(PLANILHA_REAL, banco=banco)
+    assert all("custo_unitario" not in item and "custo_unitario_vem_de" not in item for item in lista["itens"])
+    assert all("custo_unitario" not in extra for extra in lista["estoque_extra"])
+
+    item_frango = consultar(PLANILHA_REAL, "frango", banco=banco)["itens"][0]
+    assert "custo_unitario" not in item_frango
+    assert item_frango["preco_pago"] == "R$ 28,00 pagos por 2000 g"
+
+    item_extra = consultar(PLANILHA_REAL, "creme de leite", banco=banco)["itens"][0]
+    assert "custo_unitario" not in item_extra
+    assert "custo_unitario_vem_de" not in item_extra
+    assert "origem_compra" in item_extra
+
+    cardapio = consultar_cardapio(banco)
+    assert all("custo_unitario" not in extra for extra in cardapio["estoque_extra"])
 
 
 def test_quantidade_maior_que_o_estoque_e_avisada():

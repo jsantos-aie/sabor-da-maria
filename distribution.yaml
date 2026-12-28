@@ -17,6 +17,7 @@ distribution_owned:
   - SOUL.md
   - config.yaml
   - dados
+  - plugins
   - servidor/pyproject.toml
   - servidor/uv.lock
   - servidor/.python-version

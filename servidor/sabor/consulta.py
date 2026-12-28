@@ -16,8 +16,8 @@ from sabor.medidas import ErroMedida, eh_a_gosto, resolver_unidade_ou_medida
 from sabor.unidades import GRAMA, UNIDADE, ErroUnidade, para_decimal
 
 _AVISO_LISTA = (
-    "Estoque e preços são os da planilha. O custo unitário é o preço total pago dividido "
-    "pela quantidade comprada."
+    "Estoque é o da planilha. Para saber o custo de uma quantidade, consulte informando "
+    "ingrediente, quantidade e unidade."
 )
 
 
@@ -30,13 +30,15 @@ def _descrever(
     peso_salvo: PesoUnidade | None = None,
     reservado: Decimal = Decimal("0"),
     extra: EstoqueExtra | None = None,
+    *,
+    incluir_preco_pago: bool = False,
 ) -> dict[str, str]:
     descricao = {
         "ingrediente": item.nome,
         "em_estoque": formatar_quantidade(item.estoque, item.base),
-        "custo_unitario": f"{em_reais_exato(item.custo_unitario)} por {item.base}",
-        "custo_unitario_vem_de": _origem(item),
     }
+    if incluir_preco_pago:
+        descricao["preco_pago"] = _origem(item)
     if reservado > 0:
         disponivel = max(Decimal("0"), item.estoque - reservado)
         descricao["reservado"] = formatar_quantidade(reservado, item.base)
@@ -62,8 +64,7 @@ def _descrever_extra(extra: EstoqueExtra) -> dict[str, str]:
         "ingrediente": extra.ingrediente,
         "em_estoque": formatar_quantidade(extra.quantidade, extra.base),
         "disponivel": formatar_quantidade(extra.quantidade, extra.base),
-        "custo_unitario": f"{em_reais_exato(extra.custo_unitario)} por {extra.base}",
-        "custo_unitario_vem_de": f"compra anterior ({extra.origem})",
+        "origem_compra": f"compra anterior ({extra.origem})",
         "observacao": "Item vindo de compra anterior (salvo no estoque extra, fora da planilha original).",
     }
 
@@ -173,6 +174,7 @@ def _listar_despensa(
                 pesos_salvos.get(item.nome),
                 reservas.get(item.nome, Decimal("0")),
                 extras.get((normalizar_chave(item.nome), item.base)),
+                incluir_preco_pago=False,
             )
             for item in despensa.itens
         ],
@@ -184,7 +186,6 @@ def _listar_despensa(
             {
                 "ingrediente": extra.ingrediente,
                 "disponivel": formatar_quantidade(extra.quantidade, extra.base),
-                "custo_unitario": f"{em_reais_exato(extra.custo_unitario)} por {extra.base}",
             }
             for extra in extras.values()
         ]
@@ -237,6 +238,7 @@ def _so_o_item(
                     pesos_salvos.get(item.nome),
                     reservas.get(item.nome, Decimal("0")),
                     extras.get((normalizar_chave(item.nome), item.base)),
+                    incluir_preco_pago=True,
                 )
                 for item in achados
             ],
@@ -250,6 +252,7 @@ def _so_o_item(
                 pesos_salvos.get(item.nome),
                 reservas.get(item.nome, Decimal("0")),
                 extras.get((normalizar_chave(item.nome), item.base)),
+                incluir_preco_pago=True,
             )
         ],
     }
