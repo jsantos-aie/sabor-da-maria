@@ -366,3 +366,25 @@ def test_respostas_pk_composta_separa_equipamento_e_preferencia(tmp_path):
     geral = estado.buscar_resposta("forno")
     assert geral is not None and geral.categoria.value == "equipamento"
 
+
+def test_estado_reabertura_nao_refaz_ddl_e_recriacao_no_mesmo_path_funciona(tmp_path):
+    banco = tmp_path / "sabor.db"
+    estado = Estado(banco)
+    with sqlite3.connect(banco) as con:
+        assert con.execute("PRAGMA user_version").fetchone()[0] == 1
+    estado.registrar_resposta("equipamento", "fogão", "sim", "Tenho fogão.")
+
+    # Reabrir mantém estado e versão sem erro.
+    reaberto = Estado(banco)
+    assert reaberto.buscar_resposta("fogão") is not None
+
+    # Apagar e recriar no mesmo path não é enganado por cache de memória.
+    for sufixo in ("", "-wal", "-shm"):
+        p = tmp_path / f"sabor.db{sufixo}"
+        if p.exists():
+            p.unlink()
+    recriado = Estado(banco)
+    assert recriado.buscar_resposta("fogão") is None
+    with sqlite3.connect(banco) as con:
+        assert con.execute("PRAGMA user_version").fetchone()[0] == 1
+

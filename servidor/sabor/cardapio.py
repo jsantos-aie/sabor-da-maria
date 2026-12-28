@@ -822,15 +822,17 @@ def definir_preco(
 def consultar_cardapio(banco: str | Path) -> dict[str, Any]:
     """Resumo completo do cardápio: pratos aceitos, saldo, sobras, cozinha e preferências."""
     estado = Estado(banco)
-    pratos = estado.listar_pratos_aceitos()
-    extras = estado.estoque_extra_disponivel()
-    saldo = estado.saldo_disponivel()
-    respostas = estado.listar_respostas()
+    with estado.leitura() as con:
+        pratos = estado.listar_pratos_aceitos(con)
+        extras = estado.estoque_extra_disponivel(con)
+        saldo = estado.saldo_disponivel(con)
+        respostas = estado.listar_respostas(con)
+        compras_por_prato = {p.id: estado.compras_do_prato(con, p.id) for p in pratos}
 
     pratos_fmt: list[dict[str, Any]] = []
     for prato in pratos:
         prec = calcular_cmv_e_precos(prato.custo_total_exato, prato.porcoes_efetivas)
-        compras = estado.compras_do_prato(None, prato.id)
+        compras = compras_por_prato[prato.id]
         item_prato: dict[str, Any] = {
             "prato": prato.nome,
             "porcoes": numero(prato.porcoes_efetivas, casas=0),

@@ -50,3 +50,6 @@ __pycache__/
 .DS_Store
 .idea/
 .vscode/
+
+# Enunciado privado do desafio (nunca vai para o repositório nem para a VPS)
+docs/desafio-senior-ai-engineer.md

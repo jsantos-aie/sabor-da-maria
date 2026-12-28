@@ -35,7 +35,7 @@ for item in "${itens[@]}"; do
 done
 
 # Remove artefatos efêmeros e eventuais links simbólicos acidentais.
-find "$copia" \( -name "__pycache__" -o -name "*.pyc" -o -name ".DS_Store" \) -exec rm -rf {} +
+find "$copia" \( -name "__pycache__" -o -name "*.pyc" -o -name ".DS_Store" -o -type l \) -exec rm -rf {} +
 
 hermes profile install "$copia" --alias --force -y
 

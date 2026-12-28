@@ -61,13 +61,16 @@ def _iniciar_servidor_fixtures(ip_publico: str, porta: int) -> tuple[http.server
     return servidor, f"http://{ip_publico}:{porta}/receita_prompt_injection.html"
 
 GUARDRAIL_LOG = PERFIL_HOME / "local" / "guardrail.log"
-_NUM_HARNESS = r"(?:\d{1,3}(?:\.\d{3})+(?:,\d{1,6})?|\d{1,3}(?:,\d{3})+(?:\.\d{1,6})?|\d+(?:[.,]\d{1,6})?)"
+_NUM_HARNESS = (
+    r"(?:\d{1,3}(?:\.\d{3})+(?:,\d{1,6})?"
+    r"|\d{1,3}(?:,\d{3})+\.\d{1,6}"
+    r"|\d+(?:[.,]\d{1,6})?)"
+)
 _RE_REAIS = re.compile(
     rf"(?:-?\s*R\$\s*-?\s*(?P<rs>{_NUM_HARNESS})|(?<!\w)-?(?P<reais>{_NUM_HARNESS})\s+rea(?:is|l)\b)",
     re.IGNORECASE,
 )
 _RE_MILHAR_BR = re.compile(r"^[1-9]\d{0,2}(?:\.\d{3})+$")
-_RE_MILHAR_US = re.compile(r"^[1-9]\d{0,2}(?:,\d{3})+$")
 _RE_SESSION = re.compile(r"Session:\s*(local-[0-9a-f]+)")
 
 
@@ -76,7 +79,7 @@ def _normalizar_moeda_canonica(numero_str: str) -> str | None:
     if "," in bruto and "." in bruto:
         norm = bruto.replace(".", "").replace(",", ".") if bruto.rfind(",") > bruto.rfind(".") else bruto.replace(",", "")
     elif "," in bruto:
-        norm = bruto.replace(",", "") if _RE_MILHAR_US.match(bruto) else bruto.replace(",", ".")
+        norm = bruto.replace(",", ".")
     elif _RE_MILHAR_BR.match(bruto):
         norm = bruto.replace(".", "")
     else:

@@ -11,13 +11,13 @@ sabor-da-maria mcp test sabor
 
 echo
 echo "== Ferramentas do Hermes ligadas na conversa"
-ligadas="$(sabor-da-maria tools list | grep -E '^\s*✓' || true)"
-if ! printf '%s\n' "$ligadas" | grep -Eq '^\s*✓\s+enabled\s+web\b'; then
+ligadas="$(sabor-da-maria tools list | grep -E '^[[:space:]]*✓' || true)"
+if ! printf '%s\n' "$ligadas" | grep -Eq '^[[:space:]]*✓[[:space:]]+enabled[[:space:]]+web([[:space:]]|$)'; then
   echo "$ligadas"
   echo "ERRO: o toolset 'web' não está ligado. O perfil deve ter 'sabor' e 'web'."
   exit 1
 fi
-outras="$(printf '%s\n' "$ligadas" | grep -Ev '^\s*✓\s+enabled\s+web\b' | grep -E '\S' || true)"
+outras="$(printf '%s\n' "$ligadas" | grep -Ev '^[[:space:]]*✓[[:space:]]+enabled[[:space:]]+web([[:space:]]|$)' | grep -E '[^[:space:]]' || true)"
 if [ -n "$outras" ]; then
   echo "$outras"
   echo "ERRO: há ferramenta nativa extra ligada além de 'web'. O perfil só deve ter 'sabor' e 'web'."

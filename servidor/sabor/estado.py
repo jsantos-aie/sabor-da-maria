@@ -82,24 +82,46 @@ class EstoqueExtra:
     atualizado_em: str
     lotes: tuple[LoteExtra, ...] = ()
 
-    def consumir_fifo(self, quantidade: Decimal) -> tuple[tuple[Decimal, Decimal], ...]:
-        """Devolve fatias (quantidade, custo_unitario) consumidas em ordem FIFO pura."""
+    def abater_fifo(self, quantidade: Decimal) -> tuple[tuple[tuple[Decimal, Decimal], ...], "EstoqueExtra"]:
+        """Consome em ordem FIFO pura e devolve `(fatias, novo_estoque_extra)` sem mutar `self`."""
         if quantidade <= 0:
-            return ()
-        if not self.lotes:
-            return ((quantidade, self.custo_unitario),)
+            return (), self
+        lotes_originais = self.lotes or (LoteExtra(self.quantidade, self.custo_unitario, self.origem),)
         restante = quantidade
         fatias: list[tuple[Decimal, Decimal]] = []
-        for lote in self.lotes:
+        lotes_restantes: list[LoteExtra] = []
+        for lote in lotes_originais:
             if restante <= 0:
-                break
+                lotes_restantes.append(lote)
+                continue
             usar = min(lote.quantidade, restante)
             if usar > 0:
                 fatias.append((usar, lote.custo_unitario))
                 restante -= usar
+            sobra_lote = lote.quantidade - usar
+            if sobra_lote > 0:
+                lotes_restantes.append(LoteExtra(sobra_lote, lote.custo_unitario, lote.origem))
         if restante > 0:
             fatias.append((restante, self.custo_unitario))
-        return tuple(fatias)
+        nova_qtd = sum((l.quantidade for l in lotes_restantes), Decimal("0"))
+        if nova_qtd > 0:
+            novo_custo = sum((l.quantidade * l.custo_unitario for l in lotes_restantes), Decimal("0")) / nova_qtd
+        else:
+            novo_custo = self.custo_unitario
+        novo_extra = EstoqueExtra(
+            ingrediente=self.ingrediente,
+            base=self.base,
+            quantidade=nova_qtd,
+            custo_unitario=novo_custo,
+            origem=self.origem,
+            atualizado_em=self.atualizado_em,
+            lotes=tuple(lotes_restantes),
+        )
+        return tuple(fatias), novo_extra
+
+    def consumir_fifo(self, quantidade: Decimal) -> tuple[tuple[Decimal, Decimal], ...]:
+        """Devolve fatias (quantidade, custo_unitario) consumidas em ordem FIFO pura."""
+        return self.abater_fifo(quantidade)[0]
 
 
 @dataclass(frozen=True)
@@ -336,11 +358,38 @@ def _migrar_esquema(con: sqlite3.Connection) -> None:
         con.execute("ALTER TABLE estoque_extra_nova RENAME TO estoque_extra")
 
 
+_VERSAO_ESQUEMA = 1
+_TABELAS_ESPERADAS = frozenset(
+    {
+        "respostas",
+        "pesos_unidade",
+        "estoque_extra",
+        "pratos",
+        "reservas_estoque",
+        "compras_prato",
+        "itens_prato",
+    }
+)
+
+
+def _esquema_ok(con: sqlite3.Connection) -> bool:
+    versao = con.execute("PRAGMA user_version").fetchone()[0]
+    if versao != _VERSAO_ESQUEMA:
+        return False
+    tabelas = {
+        linha[0]
+        for linha in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
+    }
+    return _TABELAS_ESPERADAS.issubset(tabelas)
+
+
 class Estado:
     """Acesso ao banco SQLite do perfil. Cria as tabelas se ainda não existirem."""
 
     def __init__(self, caminho: str | Path):
         self.caminho = Path(caminho)
+        if self.caminho.exists() and self._esquema_atualizado():
+            return
         self.caminho.parent.mkdir(parents=True, exist_ok=True)
         with closing(sqlite3.connect(self.caminho, isolation_level=None)) as con:
             con.row_factory = sqlite3.Row
@@ -348,30 +397,46 @@ class Estado:
             con.execute("PRAGMA foreign_keys=ON")
             con.execute("BEGIN IMMEDIATE")
             try:
-                for comando in _DDL.split(";"):
-                    limpo = comando.strip()
-                    if limpo:
-                        con.execute(limpo)
-                _migrar_esquema(con)
+                if not _esquema_ok(con):
+                    for comando in _DDL.split(";"):
+                        limpo = comando.strip()
+                        if limpo:
+                            con.execute(limpo)
+                    _migrar_esquema(con)
+                    con.execute(f"PRAGMA user_version = {_VERSAO_ESQUEMA}")
                 con.execute("COMMIT")
             except BaseException:
                 if con.in_transaction:
                     con.execute("ROLLBACK")
                 raise
 
+    def _esquema_atualizado(self) -> bool:
+        try:
+            with closing(sqlite3.connect(self.caminho)) as con:
+                return _esquema_ok(con)
+        except sqlite3.Error:
+            return False
+
     def _conectar(self) -> sqlite3.Connection:
         con = sqlite3.connect(self.caminho)
         con.row_factory = sqlite3.Row
-        con.execute("PRAGMA journal_mode=WAL")
         con.execute("PRAGMA foreign_keys=ON")
         return con
+
+    @contextmanager
+    def leitura(self) -> Iterator[sqlite3.Connection]:
+        """Abre uma única conexão de leitura para agrupar várias consultas."""
+        con = self._conectar()
+        try:
+            yield con
+        finally:
+            con.close()
 
     @contextmanager
     def transacao(self) -> Iterator[sqlite3.Connection]:
         """Abre transação exclusiva (BEGIN IMMEDIATE) garantindo atomicidade em aceite/desfazer."""
         con = sqlite3.connect(self.caminho, isolation_level=None)
         con.row_factory = sqlite3.Row
-        con.execute("PRAGMA journal_mode=WAL")
         con.execute("PRAGMA foreign_keys=ON")
         con.execute("BEGIN IMMEDIATE")
         try:
@@ -434,6 +499,7 @@ class Estado:
         con: sqlite3.Connection | None = None,
         *,
         categoria: str | Categoria | None = None,
+        excluir_preferencia: bool = False,
     ) -> Resposta | None:
         if not str(item).strip():
             return None
@@ -445,6 +511,12 @@ class Estado:
                 "FROM respostas WHERE categoria = ? AND chave = ?"
             )
             params: tuple[str, ...] = (cat.value, chave)
+        elif excluir_preferencia:
+            sql = (
+                "SELECT chave, rotulo, categoria, status, frase_original, atualizado_em "
+                "FROM respostas WHERE chave = ? AND categoria != 'preferencia' LIMIT 1"
+            )
+            params = (chave,)
         else:
             # Prioriza restrições físicas da cozinha sobre preferência quando ambas existem.
             sql = (
@@ -552,12 +624,16 @@ class Estado:
             atualizado_em=linha["atualizado_em"],
         )
 
-    def listar_pesos_unidade(self) -> dict[str, PesoUnidade]:
-        with closing(self._conectar()) as con:
-            linhas = con.execute(
-                "SELECT ingrediente, peso_g, frase_original, atualizado_em "
-                "FROM pesos_unidade ORDER BY ingrediente"
-            ).fetchall()
+    def listar_pesos_unidade(self, con: sqlite3.Connection | None = None) -> dict[str, PesoUnidade]:
+        sql = (
+            "SELECT ingrediente, peso_g, frase_original, atualizado_em "
+            "FROM pesos_unidade ORDER BY ingrediente"
+        )
+        if con is not None:
+            linhas = con.execute(sql).fetchall()
+        else:
+            with closing(self._conectar()) as nova_con:
+                linhas = nova_con.execute(sql).fetchall()
         return {
             linha["ingrediente"]: PesoUnidade(
                 ingrediente=linha["ingrediente"],

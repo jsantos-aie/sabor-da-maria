@@ -379,3 +379,50 @@ def test_consultar_custo_extra_em_duas_bases_ou_ambiguo(tmp_path):
     assert "falta_perguntar" in ambiguo
     assert not tem_numero(ambiguo)
 
+
+def test_consultar_nao_soma_gramas_com_unidades_e_expoe_extra_separado(tmp_path):
+    from decimal import Decimal
+    from sabor.estado import Estado
+    from sabor.viabilidade import registrar_peso_de_unidade
+
+    banco = tmp_path / "sabor.db"
+    registrar_peso_de_unidade(PLANILHA_REAL, banco, "cobertura de chocolate", 1000, "g", "Tem 1 kg.")
+    estado = Estado(banco)
+    with estado.transacao() as con:
+        estado.adicionar_estoque_extra(con, "cobertura de chocolate", "g", Decimal("800"), Decimal("0.05"), "sobra")
+
+    resp = consultar(PLANILHA_REAL, "cobertura de chocolate", 1500, "g", banco=banco)
+    assert resp["situacao"] == "calculado"
+    assert resp["estoque_extra"] == "800 g"
+    assert "maior que o estoque da planilha" in resp["aviso"]
+    assert "estoque extra" in resp["aviso"].lower()
+
+
+def test_consultar_com_despensa_reservada_e_extra_mantem_aviso_e_cita_extra(tmp_path):
+    from decimal import Decimal
+    from sabor.cardapio import aceitar_prato
+    from sabor.estado import Estado
+    from sabor.viabilidade import registrar_resposta_cozinha
+
+    banco = tmp_path / "sabor.db"
+    registrar_resposta_cozinha(banco, "equipamento", "fogão", "sim", "Tenho fogão.")
+    aceite = aceitar_prato(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Frango inteiro",
+        porcoes_receita=8,
+        ingredientes=[{"ingrediente": "peito de frango", "quantidade": 2000, "unidade": "g"}],
+        exigencias=["fogão"],
+    )
+    assert aceite["situacao"] == "aceito"
+    estado = Estado(banco)
+    with estado.transacao() as con:
+        estado.adicionar_estoque_extra(con, "peito de frango", "g", Decimal("500"), Decimal("0.020"), "compra extra")
+
+    custo = consultar(PLANILHA_REAL, "peito de frango", 400, "g", banco=banco)
+    assert custo["situacao"] == "calculado"
+    assert custo["disponivel"] == "0 g"
+    assert custo["estoque_extra"] == "500 g"
+    assert "reservados" in custo["aviso"].lower()
+    assert "estoque extra" in custo["aviso"].lower()
+

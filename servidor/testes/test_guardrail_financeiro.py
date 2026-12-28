@@ -233,3 +233,20 @@ def test_payload_cardapio_profundo_autoriza_preco_pacote():
         Decimal("10.00"),
         Decimal("70.00"),
     }
+
+
+def test_formato_us_com_decimal_e_br_tres_casas_no_validador_e_harness():
+    _, val = _carregar_plugin()
+    assert val.extrair_valores_monetarios("R$ 1,250.50 e R$ 1,234") == [
+        ("R$ 1,250.50", Decimal("1250.50")),
+        ("R$ 1,234", Decimal("1.234")),
+    ]
+
+    harness_path = Path(__file__).resolve().parents[2] / "avaliacao" / "rodar_etapa6.py"
+    spec = importlib.util.spec_from_file_location("_sabor_test_rodar_etapa6", harness_path)
+    assert spec and spec.loader
+    mod_harness = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod_harness)
+    assert mod_harness._normalizar_moeda_canonica("1,234") == "R$ 1,234"
+    assert mod_harness._normalizar_moeda_canonica("1,250.50") == "R$ 1.250,50"
+    assert mod_harness._valores_reais("R$ 1,234 e R$ 1,250.50") == {"R$ 1,234", "R$ 1.250,50"}

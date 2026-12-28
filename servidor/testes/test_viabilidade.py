@@ -740,3 +740,163 @@ def test_sobra_extra_casa_plural_e_dizima_de_peso_nao_gera_falta_zero_g(tmp_path
     assert p2["situacao"] == "viavel"
     assert p2["falta_comprar"] == []
 
+
+def test_dupla_alocacao_extra_mesma_receita_com_plural_e_fifo_puro(tmp_path):
+    from decimal import Decimal
+    from sabor.cardapio import aceitar_prato
+    from sabor.estado import Estado
+
+    banco = tmp_path / "sabor.db"
+    registrar_resposta_cozinha(banco, "equipamento", "fogão", "sim", "Tenho fogão.")
+    estado = Estado(banco)
+    with estado.transacao() as con:
+        estado.adicionar_estoque_extra(con, "cogumelo", "g", Decimal("120"), Decimal("0.02"), "lote 1")
+        estado.adicionar_estoque_extra(con, "cogumelo", "g", Decimal("80"), Decimal("0.04"), "lote 2")
+
+    # Receita pede 150 g ("cogumelo") + 150 g ("cogumelos") = 300 g sobre 200 g disponíveis.
+    avaliacao = avaliar_receita(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Risoto de cogumelos",
+        porcoes_receita=2,
+        ingredientes=[
+            {"ingrediente": "cogumelo", "quantidade": 150, "unidade": "g"},
+            {"ingrediente": "cogumelos", "quantidade": 150, "unidade": "g"},
+        ],
+        exigencias=["fogão"],
+    )
+    assert avaliacao["situacao"] == "viavel"
+    assert avaliacao["falta_comprar"] == [
+        {
+            "ingrediente": "cogumelos",
+            "quantidade": "100 g",
+            "motivo": "Tem sobra de compra anterior, mas não o suficiente.",
+        }
+    ]
+
+    aceite = aceitar_prato(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Risoto de cogumelos",
+        porcoes_receita=2,
+        ingredientes=[
+            {"ingrediente": "cogumelo", "quantidade": 150, "unidade": "g"},
+            {"ingrediente": "cogumelos", "quantidade": 150, "unidade": "g"},
+        ],
+        exigencias=["fogão"],
+        compras=[
+            {"ingrediente": "cogumelos", "quantidade_pacote": 100, "unidade": "g", "preco_pacote": 5.00}
+        ],
+    )
+    assert aceite["situacao"] == "aceito"
+    # CMV: (120*0,02 + 30*0,04) + (50*0,04) + 5,00 = 3,60 + 2,00 + 5,00 = R$ 10,60 -> R$ 5,30/porção
+    assert aceite["custo_total_receita"] == "R$ 10,60"
+    assert aceite["custo_por_porcao"] == "R$ 5,30"
+    assert estado.estoque_extra_disponivel() == {}
+
+    # Próximo prato não herda dívida negativa: precisa comprar tudo.
+    proximo = avaliar_receita(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Molho funghi",
+        porcoes_receita=2,
+        ingredientes=[{"ingrediente": "cogumelo", "quantidade": 50, "unidade": "g"}],
+        exigencias=["fogão"],
+    )
+    assert proximo["falta_comprar"][0]["quantidade"] == "50 g"
+
+
+def test_sobra_extra_em_gramas_consumida_por_receita_em_unidades(tmp_path):
+    from decimal import Decimal
+    from sabor.cardapio import aceitar_prato
+    from sabor.estado import Estado
+
+    banco = tmp_path / "sabor.db"
+    registrar_resposta_cozinha(banco, "equipamento", "fogão", "sim", "Tenho fogão.")
+    registrar_peso_de_unidade(PLANILHA_REAL, banco, "cobertura de chocolate", 1000, "g", "A barra tem 1 kg.")
+
+    # Prato 1 consome a 1 un da despensa + compra 1000 g por R$ 50,00 usando 200 g (sobra 800 g em 'g').
+    p1 = aceitar_prato(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Ganache",
+        porcoes_receita=4,
+        ingredientes=[{"ingrediente": "cobertura de chocolate", "quantidade": 1200, "unidade": "g"}],
+        exigencias=["fogão"],
+        compras=[
+            {
+                "ingrediente": "cobertura de chocolate",
+                "quantidade_pacote": 1000,
+                "unidade": "g",
+                "preco_pacote": 50.00,
+            }
+        ],
+    )
+    assert p1["situacao"] == "aceito"
+    assert Estado(banco).estoque_extra_disponivel()[("cobertura de chocolate", "g")].quantidade == Decimal("800")
+
+    # Prato 2 pede 0,5 un (= 500 g) -> deve aproveitar a sobra em gramas e avisar o peso usado.
+    p2_av = avaliar_receita(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Fondue",
+        porcoes_receita=2,
+        ingredientes=[{"ingrediente": "cobertura de chocolate", "quantidade": 0.5, "unidade": "un"}],
+        exigencias=["fogão"],
+    )
+    assert p2_av["situacao"] == "viavel"
+    assert p2_av["falta_comprar"] == []
+    assert any("1000 g" in aviso for aviso in p2_av["avisos"])
+
+    p2 = aceitar_prato(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Fondue",
+        porcoes_receita=2,
+        ingredientes=[{"ingrediente": "cobertura de chocolate", "quantidade": 0.5, "unidade": "un"}],
+        exigencias=["fogão"],
+    )
+    assert p2["situacao"] == "aceito"
+    assert p2["custo_total_receita"] == "R$ 25,00"
+    assert Estado(banco).estoque_extra_disponivel()[("cobertura de chocolate", "g")].quantidade == Decimal("300")
+
+
+def test_lasanha_de_carne_de_panela_exige_forno_e_preferencia_nao_bloqueia_fisicamente(tmp_path):
+    banco = tmp_path / "sabor.db"
+    registrar_resposta_cozinha(banco, "equipamento", "fogão", "sim", "Tenho fogão.")
+    registrar_resposta_cozinha(banco, "equipamento", "panela", "sim", "Tenho panela.")
+    registrar_resposta_cozinha(banco, "preferencia", "fritura", "nao", "Não gosto de fritura.")
+
+    lasanha = avaliar_receita(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Lasanha de carne de panela",
+        porcoes_receita=4,
+        ingredientes=[{"ingrediente": "carne moída", "quantidade": 500, "unidade": "g"}],
+        exigencias=["panela"],
+    )
+    assert lasanha["situacao"] == "falta_informacao"
+    assert "forno" in lasanha["exigencias_nao_perguntadas"]
+
+    ovo_sem_tecnica = avaliar_receita(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Ovo frito",
+        porcoes_receita=1,
+        ingredientes=[{"ingrediente": "ovos", "quantidade": 1, "unidade": "un"}],
+        exigencias=["fogão"],
+    )
+    assert ovo_sem_tecnica["situacao"] == "falta_informacao"
+    assert "fritura" in ovo_sem_tecnica["exigencias_nao_perguntadas"]
+
+    registrar_resposta_cozinha(banco, "tecnica", "fritura", "sim", "Sei fritar ovo.")
+    ovo_com_tecnica = avaliar_receita(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Ovo frito",
+        porcoes_receita=1,
+        ingredientes=[{"ingrediente": "ovos", "quantidade": 1, "unidade": "un"}],
+        exigencias=["fogão"],
+    )
+    assert ovo_com_tecnica["situacao"] == "viavel"
+

@@ -11,7 +11,11 @@ import re
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-_NUM_PATTERN = r"(?:\d{1,3}(?:\.\d{3})+(?:,\d{1,6})?|\d+(?:[.,]\d{1,6})?)"
+_NUM_PATTERN = (
+    r"(?:\d{1,3}(?:\.\d{3})+(?:,\d{1,6})?"
+    r"|\d{1,3}(?:,\d{3})+\.\d{1,6}"
+    r"|\d+(?:[.,]\d{1,6})?)"
+)
 
 _RE_VALOR_MONETARIO = re.compile(
     rf"(?:"

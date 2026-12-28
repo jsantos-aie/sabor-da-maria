@@ -38,9 +38,10 @@ from sabor.formatacao import (
     remover_acentos,
 )
 
-_TOLERANCIA_QUANTIDADE = Decimal("1e-9")
 from sabor.medidas import ConversaoCaseira, ErroMedida, eh_a_gosto, resolver_unidade_ou_medida
 from sabor.unidades import GRAMA, MILILITRO, UNIDADE, ErroUnidade, interpretar_unidade, para_decimal
+
+_TOLERANCIA_QUANTIDADE = Decimal("1e-9")
 
 
 class ErroPedido(ValueError):
@@ -135,7 +136,8 @@ _PISTAS_EXIGENCIAS: tuple[tuple[tuple[str, ...], str, str], ...] = (
     (("frito", "frita", "milanesa", "empanado", "empanada"), "fritura", "fritura"),
     (("liquidificador",), "liquidificador", "liquidificador"),
 )
-_ALTERNATIVAS_FORNO = frozenset({"panela", "pressao", "frigideira", "airfryer"})
+_ALTERNATIVAS_FORNO = frozenset({"pressao", "frigideira", "airfryer"})
+_RE_NA_PANELA = re.compile(r"\b(?:na|em)\s+panela\b")
 
 
 def _inferir_exigencias_do_nome(nome_prato: str) -> list[tuple[str, str]]:
@@ -143,7 +145,9 @@ def _inferir_exigencias_do_nome(nome_prato: str) -> list[tuple[str, str]]:
     texto = re.sub(r"\bair\s+fryer\b", "airfryer", remover_acentos(nome_prato).lower())
     palavras = re.findall(r"[a-z0-9]+", texto)
     conjunto = set(palavras)
-    evita_forno = bool(conjunto & _ALTERNATIVAS_FORNO) and "forno" not in conjunto
+    evita_forno = (
+        bool(conjunto & _ALTERNATIVAS_FORNO) or bool(_RE_NA_PANELA.search(texto))
+    ) and "forno" not in conjunto
     evita_fritura = "airfryer" in conjunto
 
     inferidas: dict[str, str] = {}
@@ -205,7 +209,7 @@ def _avaliar_exigencias(
     exigencias_atendidas: list[Resposta] = []
 
     for chave, rotulo in exigencias_limpas:
-        resposta = estado.buscar_resposta(rotulo, con)
+        resposta = estado.buscar_resposta(rotulo, con, excluir_preferencia=True)
         if resposta is None:
             nao_perguntadas.append(rotulo)
         elif resposta.status is StatusResposta.NAO:
@@ -340,6 +344,7 @@ def _agrupar_ingredientes(
                 "estoque_disponivel": estoque_disponivel,
                 "estoque_comp": estoque_comp,
                 "necessario": custo.quantidade_na_base,
+                "peso_salvo": peso_salvo,
             }
         elif grupo["base"] == base_comp:
             grupo["necessario"] += custo.quantidade_na_base
@@ -361,34 +366,38 @@ def _buscar_extra_correspondente(
     nome: str,
     base_desejada: str,
     peso_salvo: PesoUnidade | None = None,
-) -> tuple[EstoqueExtra, Decimal, Decimal] | None:
+) -> tuple[tuple[str, str], EstoqueExtra, Decimal, Decimal] | None:
     """Encontra sobra em `estoque_extra` mesmo com plural/preposição diferente.
 
-    Devolve `(extra, disponivel_na_base_desejada, fator_para_base_extra)` onde
+    Devolve `(chave_dict, extra, disponivel_na_base_desejada, fator_para_base_extra)` onde
     `qtd_na_base_extra = qtd_na_base_desejada * fator_para_base_extra`.
     """
     chave = normalizar_chave(nome)
-    exato = extras.get((chave, base_desejada))
+    chave_exata = (chave, base_desejada)
+    exato = extras.get(chave_exata)
     if exato is not None and exato.quantidade > 0:
-        return exato, exato.quantidade, Decimal("1")
+        return chave_exata, exato, exato.quantidade, Decimal("1")
 
     candidatos = [
-        e for e in buscar_por_nome(nome, extras.values(), lambda e: e.ingrediente) if e.quantidade > 0
+        (k, e)
+        for k in extras
+        if (e := extras[k]).quantidade > 0
+        and buscar_por_nome(nome, [e], lambda x: x.ingrediente)
     ]
-    mesma_base = [e for e in candidatos if e.base == base_desejada]
+    mesma_base = [(k, e) for k, e in candidatos if e.base == base_desejada]
     if len(mesma_base) == 1:
-        extra = mesma_base[0]
-        return extra, extra.quantidade, Decimal("1")
+        chave_achada, extra = mesma_base[0]
+        return chave_achada, extra, extra.quantidade, Decimal("1")
 
     if peso_salvo is not None:
         outra_base = UNIDADE if base_desejada == GRAMA else (GRAMA if base_desejada == UNIDADE else None)
         if outra_base is not None:
-            convertiveis = [e for e in candidatos if e.base == outra_base]
+            convertiveis = [(k, e) for k, e in candidatos if e.base == outra_base]
             if len(convertiveis) == 1:
-                extra = convertiveis[0]
+                chave_achada, extra = convertiveis[0]
                 if base_desejada == GRAMA:
-                    return extra, extra.quantidade * peso_salvo.peso_g, Decimal("1") / peso_salvo.peso_g
-                return extra, extra.quantidade / peso_salvo.peso_g, peso_salvo.peso_g
+                    return chave_achada, extra, extra.quantidade * peso_salvo.peso_g, Decimal("1") / peso_salvo.peso_g
+                return chave_achada, extra, extra.quantidade / peso_salvo.peso_g, peso_salvo.peso_g
     return None
 
 
@@ -398,18 +407,21 @@ def _alocar_estoques(
     pesos_usados: dict[str, PesoUnidade],
     extras: dict[tuple[str, str], EstoqueExtra],
 ) -> tuple[list[ItemNaDespensa], list[ItemNoExtra], list[ItemFaltante]]:
+    extras_restantes = dict(extras)
     na_despensa: list[ItemNaDespensa] = []
     no_extra: list[ItemNoExtra] = []
     falta_comprar: list[ItemFaltante] = []
 
     for (_chave_aus, base_aus), dados in ausentes_agrupados.items():
         necessario_aus: Decimal = dados["quantidade"]
-        achado = _buscar_extra_correspondente(extras, dados["ingrediente"], base_aus)
+        achado = _buscar_extra_correspondente(extras_restantes, dados["ingrediente"], base_aus)
         usar_extra = Decimal("0")
         if achado is not None:
-            extra, disp_base, fator_extra = achado
+            chave_extra_dict, extra, disp_base, fator_extra = achado
             usar_extra = min(necessario_aus, disp_base)
             usar_na_base_extra = usar_extra * fator_extra
+            fatias, novo_extra = extra.abater_fifo(usar_na_base_extra)
+            extras_restantes[chave_extra_dict] = novo_extra
             no_extra.append(
                 ItemNoExtra(
                     ingrediente=dados["ingrediente"],
@@ -419,7 +431,7 @@ def _alocar_estoques(
                     usar_do_extra=usar_na_base_extra,
                     custo_unitario=extra.custo_unitario,
                     chave_extra=extra.ingrediente,
-                    fatias=extra.consumir_fifo(usar_na_base_extra),
+                    fatias=fatias,
                 )
             )
         restante = necessario_aus - usar_extra
@@ -439,6 +451,7 @@ def _alocar_estoques(
         estoque_comp: Decimal = grupo["estoque_comp"]
         necessario: Decimal = grupo["necessario"]
         peso_s = pesos_usados.get(nome_item)
+        peso_salvo_item: PesoUnidade | None = grupo.get("peso_salvo") or peso_s
 
         usar_despensa = min(necessario, estoque_comp) if estoque_comp > 0 else Decimal("0")
         restante = necessario - usar_despensa
@@ -465,12 +478,18 @@ def _alocar_estoques(
             )
 
         if restante > 0:
-            achado = _buscar_extra_correspondente(extras, nome_item, base_comp, peso_salvo=peso_s)
+            achado = _buscar_extra_correspondente(
+                extras_restantes, nome_item, base_comp, peso_salvo=peso_salvo_item
+            )
             usar_extra = Decimal("0")
             if achado is not None:
-                extra, disp_base, fator_extra = achado
+                chave_extra_dict, extra, disp_base, fator_extra = achado
                 usar_extra = min(restante, disp_base)
                 usar_na_base_extra = usar_extra * fator_extra
+                fatias, novo_extra = extra.abater_fifo(usar_na_base_extra)
+                extras_restantes[chave_extra_dict] = novo_extra
+                if extra.base != base_comp and peso_salvo_item is not None:
+                    pesos_usados[nome_item] = peso_salvo_item
                 no_extra.append(
                     ItemNoExtra(
                         ingrediente=nome_item,
@@ -480,7 +499,7 @@ def _alocar_estoques(
                         usar_do_extra=usar_na_base_extra,
                         custo_unitario=extra.custo_unitario,
                         chave_extra=extra.ingrediente,
-                        fatias=extra.consumir_fifo(usar_na_base_extra),
+                        fatias=fatias,
                     )
                 )
                 restante -= usar_extra
@@ -660,21 +679,69 @@ def analisar_receita(
     exigencias_limpas = _limpar_exigencias(exigencias, prato)
     despensa_obj = carregar(planilha) if despensa is None else despensa
     estado_obj = Estado(banco) if estado is None else estado
-    reservas = estado_obj.reservas_ativas_despensa(con) if reservas_por_item is None else reservas_por_item
-    extras = estado_obj.estoque_extra_disponivel(con) if extras_disponiveis is None else extras_disponiveis
 
-    impedimentos, nao_perguntadas, ressalvas_pendentes, ressalvas_ok, exigencias_atendidas = (
-        _avaliar_exigencias(estado_obj, con, exigencias_limpas, ressalvas_confirmadas)
-    )
-    ausentes, pendencias_ing, agrupados, pesos_usados, conversoes = _agrupar_ingredientes(
-        despensa_obj, estado_obj, con, ingredientes, reservas, extras
-    )
-    na_despensa, no_extra, falta_comprar = _alocar_estoques(ausentes, agrupados, pesos_usados, extras)
-    situacao = _decidir_situacao(impedimentos, nao_perguntadas, pendencias_ing, ressalvas_pendentes)
-    cozinha_conhecida = tuple(
-        r for r in estado_obj.listar_respostas(con) if r.categoria is not Categoria.PREFERENCIA
-    )
-    saldo_disponivel = estado_obj.saldo_disponivel(con)
+    def _executar_com_con(con_ativa: sqlite3.Connection):
+        reservas = (
+            estado_obj.reservas_ativas_despensa(con_ativa)
+            if reservas_por_item is None
+            else reservas_por_item
+        )
+        extras = (
+            estado_obj.estoque_extra_disponivel(con_ativa)
+            if extras_disponiveis is None
+            else extras_disponiveis
+        )
+        impedimentos, nao_perguntadas, ressalvas_pendentes, ressalvas_ok, exigencias_atendidas = (
+            _avaliar_exigencias(estado_obj, con_ativa, exigencias_limpas, ressalvas_confirmadas)
+        )
+        ausentes, pendencias_ing, agrupados, pesos_usados, conversoes = _agrupar_ingredientes(
+            despensa_obj, estado_obj, con_ativa, ingredientes, reservas, extras
+        )
+        na_despensa, no_extra, falta_comprar = _alocar_estoques(ausentes, agrupados, pesos_usados, extras)
+        situacao = _decidir_situacao(impedimentos, nao_perguntadas, pendencias_ing, ressalvas_pendentes)
+        cozinha_conhecida = tuple(
+            r for r in estado_obj.listar_respostas(con_ativa) if r.categoria is not Categoria.PREFERENCIA
+        )
+        saldo_disponivel = estado_obj.saldo_disponivel(con_ativa)
+        return (
+            situacao,
+            impedimentos,
+            nao_perguntadas,
+            ressalvas_pendentes,
+            ressalvas_ok,
+            exigencias_atendidas,
+            pendencias_ing,
+            na_despensa,
+            no_extra,
+            falta_comprar,
+            pesos_usados,
+            conversoes,
+            cozinha_conhecida,
+            saldo_disponivel,
+        )
+
+    if con is not None:
+        dados_analise = _executar_com_con(con)
+    else:
+        with estado_obj.leitura() as con_leitura:
+            dados_analise = _executar_com_con(con_leitura)
+
+    (
+        situacao,
+        impedimentos,
+        nao_perguntadas,
+        ressalvas_pendentes,
+        ressalvas_ok,
+        exigencias_atendidas,
+        pendencias_ing,
+        na_despensa,
+        no_extra,
+        falta_comprar,
+        pesos_usados,
+        conversoes,
+        cozinha_conhecida,
+        saldo_disponivel,
+    ) = dados_analise
 
     return AnaliseReceita(
         situacao=situacao,
