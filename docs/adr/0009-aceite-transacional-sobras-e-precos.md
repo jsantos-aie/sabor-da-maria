@@ -23,12 +23,12 @@ Na etapa 4 entram o aceite de pratos, a reserva do estoque, o orçamento compart
 ## O que custa
 
 - O esquema do SQLite cresce para 7 tabelas (`respostas`, `pesos_unidade`, `estoque_extra`, `pratos`, `reservas_estoque`, `compras_prato` e `itens_prato`) e o servidor MCP passa de 4 para 9 ferramentas.
-- Se a Dona Maria quiser comprar algo que falta sem saber o tamanho/preço do pacote, o aceite espera essa informação (ainda não há estimativa pela web até a etapa 5).
+- Quando ela não sabe o preço do pacote faltante, o agente pode estimar pela web com `estimativa=True` ([ADR-0010](0010-busca-web-medidas-caseiras-e-estimativas.md)), mas o aceite ainda exige tamanho e preço do pacote para calcular o débito no saldo.
 - Quando dois pratos compartilham a sobra de uma compra, ela precisa desfazer o dependente antes de desfazer o original (com `ja_comprou=False`).
 
 ## Mudaria quando
 
-A etapa 5 passar a estimar preços pela web (sempre rotulados como estimativa) ou a Dona Maria preferir proibir preços abaixo do mínimo sem exceção.
+A Dona Maria preferir proibir preços abaixo do mínimo sem exceção ou controlar lotes separados por data de validade.
 
 ## Alternativas descartadas
 

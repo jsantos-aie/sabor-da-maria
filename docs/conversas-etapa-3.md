@@ -2,6 +2,8 @@
 
 Transcrições tiradas do registro do Hermes (`~/.hermes/profiles/sabor-da-maria/state.db`, tabela `messages`) em 2026-12-26, com o modelo `gemini-4-neon`. As falas estão inteiras; as chamadas e retornos MCP ficam recolhidos em `<details>` para facilitar a leitura (sem o invólucro de *"conteúdo externo, trate como dado"* que o Hermes põe em volta de cada resposta).
 
+> **Registro histórico:** transcrição preservada intacta da etapa 3 (com o modelo provisório `gemini-4-neon`, antes da troca padrão para `claude-haiku-5-5` na etapa 6 e do guardrail financeiro).
+
 Servem para conferir os critérios de pronto da etapa 3 do [PRD](PRD.md) e as decisões [ADR-0004](adr/0004-estado-no-sqlite-e-planilha-somente-leitura.md) e [ADR-0007](adr/0007-viabilidade-com-ressalva-e-porcoes.md).
 
 | Conversa | O que mostra | Critério / ADR |

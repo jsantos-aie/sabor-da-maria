@@ -19,12 +19,53 @@ Ele acompanha a Dona Maria desde a planilha de despensa (`dados/despensa_dona_ma
 
 ## Arquitetura
 
-```text
-Dona Maria ──▶ Hermes Agent (harness) ──▶ MCP stdio (sabor) ──▶ Domínio Python puro (Decimal)
-                  │       ├── web_search / web_extract             ├── despensa_dona_maria.xlsx (só leitura)
-                  │       └── plugin guardrail-financeiro          └── SQLite (local/sabor.db)
-                  ▼
-            LLM (Claude Haiku 5.5) · SOUL.md · state.db
+```mermaid
+flowchart LR
+    U(["Dona Maria (CLI)"])
+
+    subgraph H["Hermes Agent (harness, sem fork)"]
+        direction TB
+        CORE["Loop conversacional + SOUL.md"]
+        LLM["LLM: Claude Haiku 5.5"]
+        WEB["Busca web: web_search / web_extract"]
+        GRD["Plugin: guardrail-financeiro (hold_stream)"]
+        SDB[("state.db (auditoria)")]
+
+        CORE <--> LLM
+        CORE --> WEB
+        CORE --> SDB
+    end
+
+    subgraph D["Código determinístico (Python puro)"]
+        direction TB
+        MCP["Servidor MCP stdio: sabor (9 ferramentas)"]
+        DOM["Domínio puro (Decimal, 4 camadas)"]
+        XLS[("despensa_dona_maria.xlsx (só leitura)")]
+        DB[("SQLite: local/sabor.db")]
+
+        MCP --> DOM
+        DOM --> XLS
+        DOM <--> DB
+    end
+
+    U -->|"pergunta"| CORE
+    CORE <-->|"JSON texto pronto"| MCP
+    CORE -->|"rascunho"| GRD
+    GRD -->|"valida R$ / reais"| U
+
+    classDef user fill:#1e293b,stroke:#94a3b8,color:#f8fafc,stroke-width:2px
+    classDef hermes fill:#1e3a5f,stroke:#60a5fa,color:#f8fafc,stroke-width:1.5px
+    classDef guard fill:#581c87,stroke:#c084fc,color:#faf5ff,stroke-width:2px
+    classDef domain fill:#064e3b,stroke:#34d399,color:#ecfdf5,stroke-width:1.5px
+    classDef store fill:#422006,stroke:#f59e0b,color:#fef3c7,stroke-width:1.5px
+
+    class U user
+    class CORE,LLM,WEB hermes
+    class GRD guard
+    class MCP,DOM domain
+    class XLS,DB,SDB store
+    style H fill:transparent,stroke:#60a5fa,stroke-dasharray:5 5
+    style D fill:transparent,stroke:#34d399,stroke-dasharray:5 5
 ```
 
 - **O que o Hermes faz:** laço da conversa, cliente MCP, perfis, sistema de plugins isolado (`plugins.isolation: host`), compressão de contexto, busca/leitura web, envelope de isolamento contra prompt injection (`<untrusted_tool_result>`) e log auditável em `state.db`.

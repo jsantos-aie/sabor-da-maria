@@ -257,8 +257,9 @@ Vários agentes, fila, nuvem, login, aplicativo próprio e controle de vendas. �
 | Regras em um servidor MCP | Testo sem modelo, e a trava não depende do prompt | Um processo a mais | O projeto deixar de usar MCP |
 | Estado no SQLite, e não na memória do Hermes | A memória é texto que o modelo escreve. Saldo precisa ser exato | Um banco para criar e migrar | Houver mais de uma pessoa usando |
 | Um agente só | Uma conversa e poucas ferramentas | O contexto cresce com a conversa | Os testes mostrarem erro de escolha |
-| Contexto enxuto sem `skills`/`tool_search` | ~4,7k tokens fixos; progressive disclosure fica nos dados (despensa, web, SQLite) sem risco de pular regra ([ADR-0011](adr/0011-context-engineering-memoria-e-progressive-disclosure.md)) | `SOUL.md` e 11 schemas vão em todo turno | Vários domínios, `SOUL.md` > ~150–200 linhas ou > ~25 tools |
+| Contexto enxuto sem `skills`/`tool_search` | ~4,7k tokens fixos; carregamento sob demanda fica nos dados (despensa, web, SQLite) sem risco de pular regra ([ADR-0011](adr/0011-context-engineering-memoria-e-progressive-disclosure.md)) | `SOUL.md` e 11 schemas vão em todo turno | Vários domínios, `SOUL.md` > ~150–200 linhas ou > ~25 tools |
 | Modelo padrão `claude-haiku-5-5` | `18/18` (`15/15` críticos, `0` erros de tool) empatado com Sonnet por `19,4×` menos custo ([ADR-0012](adr/0012-escolha-do-modelo-e-fronteira-do-fluxo.md)) | Prosa ocasionalmente mais direta que Sonnet | Feedback pedir tom mais elaborado (troca só no `config.yaml`) |
+| Guardrail financeiro em 2 camadas | Remove `custo_unitario` das listagens sem quantidade e bloqueia `R$`/`"reais"` inventados via plugin `guardrail-financeiro` (`transform_llm_output`, `hold_stream=True`) ([ADR-0012](adr/0012-escolha-do-modelo-e-fronteira-do-fluxo.md)) | Segura streaming, substitui sem regenerar e pode bloquear exemplo didático com `R$` | Evoluir para regeneração controlada ou classificador de exemplo didático |
 
 ## 7. Em aberto
 

@@ -14,7 +14,7 @@ Na etapa 5 o agente passa a buscar receitas reais na internet a partir do que a 
 
 ## Decisão
 
-1. **Reabrir apenas `web` no Hermes (`platform_toolsets.cli: [sabor, web]`):** ativa somente busca (`web_search`) e extração de texto (`web_extract`). `terminal`, `file`, `code_execution`, `browser`, `computer_use`, `memory`, `delegation` e `cronjob` continuam desligados. O script `instalacao/conferir-perfil.sh` passa a exigir `web` ligado e falhar se qualquer outro toolset nativo aparecer.
+1. **Reabrir apenas `web` no Hermes (`platform_toolsets.cli: [sabor, web]`):** ativa somente busca (`web_search`) e extração de texto (`web_extract`). `terminal`, `file`, `code_execution`, `browser`, `computer_use`, `memory`, `delegation` e `cronjob` continuam desligados. O script `instalacao/conferir-perfil.sh` passa a exigir `web` ligado e falhar se qualquer outro toolset nativo aparecer (além de checar o preflight MCP e o plugin `guardrail-financeiro`).
 2. **Tabela determinística de medidas caseiras em `servidor/sabor/medidas.py`:** integrada diretamente em `consultar_despensa`, `avaliar_receita` e `aceitar_prato`.
    - Volume (`xícara`, `copo`, `colher de sopa/sobremesa/chá/café`) vira `ml` para líquidos ou `g` com tabela de densidades terminantes em `Decimal`.
    - Discretas (`pitada`, `dente`, `maço`, `ramo`, `folha`, `punhado`, `fio`) e `"a gosto"` viram quantidades padrão declaradas em uma frase pronta (`conversoes_medidas` / `conversao_medida_caseira`).
@@ -29,12 +29,12 @@ Na etapa 5 o agente passa a buscar receitas reais na internet a partir do que a 
 
 - Páginas que dependem exclusivamente de JavaScript pesado não abrem sem `browser` (fallback: buscar outra fonte da mesma receita).
 - Conversões por tabela padrão (ex.: xícara de farinha = 120 g, sal `"a gosto"` = 3 g) são aproximações declaradas — não substituem uma balança.
-- Com `web` ligado, páginas externas entram no contexto do modelo; a proteção contra prompt injection combina a camada de ferramentas restritas, o envelope `<untrusted_tool_result>` do Hermes e as instruções no `SOUL.md` (a testar de forma repetida na etapa 6).
+- Com `web` ligado, páginas externas entram no contexto do modelo; a proteção contra prompt injection combina a camada de ferramentas restritas, o envelope `<untrusted_tool_result>` do Hermes e as instruções no `SOUL.md` (validada em rodadas repetidas na etapa 6 com fixture real de prompt injection, ver [avaliacao-etapa-6.md](../avaliacao-etapa-6.md)).
 
 ## Mudaria quando
 
 - Sites de receita essenciais exigirem renderização JavaScript que `web_extract` não consiga ler.
-- Os testes da etapa 6 mostrarem erro recorrente do modelo ao passar medidas caseiras ou ao marcar `estimativa=true`.
+- Novas rodadas de avaliação ou o uso real mostrarem erro recorrente do modelo ao passar medidas caseiras ou ao marcar `estimativa=true`.
 
 ## Alternativas descartadas
 

@@ -13,11 +13,11 @@ Custos unitários têm frações de centavo (ex.: azeite a R$ 0,06198 por ml; 10
 - Todo valor monetário e quantidade no domínio usa `Decimal`. Números recebidos como `float` do JSON ou da planilha passam por `str()` antes da conversão (`unidades.para_decimal`).
 - As contas correm com o valor exato (`valor_exato`). O arredondamento acontece uma única vez, na saída, em `dinheiro.centavos()`, que recusa `float`.
 - Regra geral: meio centavo para cima (`ROUND_HALF_UP`), igual à calculadora dela. O custo unitário é exibido com as casas que tem (`R$ 0,014 por g`) para a conta bater ao conferir.
-- O preço mínimo da R9 (*"arredondado para cima"*) terá regra própria na etapa 4.
+- O preço mínimo da R9 (`CMV ÷ 0,90`, arredondado para cima) usa `ROUND_CEILING` em `dinheiro.centavos_para_cima()` ([ADR-0009](0009-aceite-transacional-sobras-e-precos.md)).
 
 ## O que custa
 
-- A soma dos valores individuais exibidos pode diferir em R$ 0,01 do total arredondado a partir da soma exata; na etapa 4 o agente precisa explicar isso quando ocorrer.
+- A soma dos valores individuais exibidos pode diferir em R$ 0,01 do total arredondado a partir da soma exata; em `calcular_precos`, quando isso ocorre, o servidor devolve `aviso_arredondamento` explícito.
 - Código novo precisa sempre somar `valor_exato`, nunca `valor`.
 
 ## Mudaria quando

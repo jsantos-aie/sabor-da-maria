@@ -6,7 +6,7 @@
 
 ## Contexto
 
-A planilha `dados/despensa_dona_maria.xlsx` registra o que a Dona Maria comprou e quanto pagou. A partir da etapa 3, o agente precisa lembrar respostas sobre a cozinha (`sim`, `nao`, `com_ressalva`), preferências culinárias (etapa 5) e pesos de itens comprados por unidade (ex.: cobertura de chocolate, `"1 kg"`). Na etapa 4, aceitar e desfazer pratos exigirá transações atômicas sobre estoque e saldo.
+A planilha `dados/despensa_dona_maria.xlsx` registra o que a Dona Maria comprou e quanto pagou. A partir da etapa 3, o agente precisa lembrar respostas sobre a cozinha (`sim`, `nao`, `com_ressalva`), preferências culinárias (etapa 5) e pesos de itens comprados por unidade (ex.: cobertura de chocolate, `"1 kg"`). Aceitar e desfazer pratos exige transações atômicas sobre estoque e saldo ([ADR-0009](0009-aceite-transacional-sobras-e-precos.md)).
 
 A memória nativa do Hermes é texto livre escrito pelo modelo, e não serve para dados exatos.
 

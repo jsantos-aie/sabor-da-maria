@@ -30,7 +30,7 @@ Total fixo por turno: **~4,7k tokens**, sem ruído das ~12 categorias de skills 
 
 Com franqueza terminológica: **não** implementamos carregamento progressivo de instruções (`SKILL.md`) nem de esquemas de ferramentas (`tool_search`), pois ambos foram desligados intencionalmente (seção 4). O que fazemos é manter o prompt fixo enxuto e carregar **dados variáveis sob demanda via ferramentas**:
 
-- **Planilha da despensa (37 itens):** 0 bytes no prompt base; lida sob demanda via `consultar_despensa` (item único quando possível, lista inteira só ao sugerir receitas ou consultar o saldo).
+- **Planilha da despensa (37 itens):** 0 bytes no prompt base; lida sob demanda via `consultar_despensa` (item único quando possível, lista inteira só ao sugerir receitas ou consultar o saldo, omitindo `custo_unitario` para economizar tokens e remover gatilho de conta de cabeça).
 - **Busca web em 2 estágios:** snippets leves via `web_search` → conteúdo completo via `web_extract` apenas das páginas candidatas escolhidas.
 - **Financeiro e resumo sob demanda:** `calcular_precos` e `consultar_cardapio` só entram no contexto quando o prato já foi aceito ou a Dona Maria pede o resumo.
 - **Estado da cozinha sem repetição:** `cozinha_ja_registrada` e `preferencias` aparecem somente ao listar a despensa ou quando `avaliar_receita` devolve `falta_informacao`.

@@ -22,11 +22,11 @@ Duas decisões ficaram em aberto no PRD para a etapa 3:
 ## O que custa
 
 - Um turno extra de confirmação explícita por prato quando há equipamento com ressalva.
-- Garantir que o modelo só envie `ressalvas_confirmadas` após confirmação real dela depende do prompt e dos testes da etapa 6.
+- Garantir que o modelo só envie `ressalvas_confirmadas` após confirmação real dela depende do prompt, validado em rodadas repetidas na etapa 6 ([avaliacao-etapa-6.md](../avaliacao-etapa-6.md)).
 
 ## Mudaria quando
 
-Os testes da etapa 6 mostrarem o modelo confirmando ressalvas sozinho, ou ficar claro na etapa 4 que ela quase sempre diverge do rendimento da receita e precisa confirmar `porcoes_delivery` antes de ver preços.
+Novas rodadas de avaliação mostrarem o modelo confirmando ressalvas sozinho, ou o uso real mostrar que ela quase sempre diverge do rendimento da receita e precisa confirmar `porcoes_delivery` antes de ver preços.
 
 ## Alternativas descartadas
 

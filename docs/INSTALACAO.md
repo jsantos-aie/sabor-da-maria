@@ -46,7 +46,7 @@ Na raiz deste repositório:
 ./instalacao/conferir-perfil.sh
 ```
 
-O script cria uma cópia limpa (o Hermes recusa pastas com links simbólicos), instala o perfil `sabor-da-maria` em `~/.hermes/profiles/`, para o gateway manual antigo se estiver rodando ([ADR-0002](adr/0002-perfil-hermes-sem-fork-e-servidor-mcp.md)) e prepara o ambiente do servidor.
+O script cria uma cópia limpa (o Hermes recusa pastas com links simbólicos), instala o perfil `sabor-da-maria` em `~/.hermes/profiles/` (empacotando também o plugin `plugins/guardrail-financeiro/` via `distribution_owned`), para o gateway manual antigo se estiver rodando ([ADR-0002](adr/0002-perfil-hermes-sem-fork-e-servidor-mcp.md)) e prepara o ambiente do servidor.
 
 O `instalar-perfil.sh` já roda o preflight (`python -m sabor.servidor_mcp --check`) ao final da instalação para falhar cedo se a planilha, o orçamento ou o SQLite estiverem inválidos.
 
@@ -60,7 +60,7 @@ Apenas 'web' (busca e leitura de páginas) + servidor MCP 'sabor'.
 OK: plugin 'guardrail-financeiro' habilitado.
 ```
 
-> Reinstale rodando `./instalacao/instalar-perfil.sh` sempre que mudar o código, o `SOUL.md` ou o `config.yaml`. A pasta `local/` (SQLite) é preservada.
+> Reinstale rodando `./instalacao/instalar-perfil.sh` sempre que mudar o código, o plugin, o `SOUL.md` ou o `config.yaml`. A pasta `local/` (SQLite) é preservada.
 
 ## 6. Chave do modelo
 

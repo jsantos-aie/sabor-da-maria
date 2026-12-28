@@ -18,11 +18,11 @@ O pior erro possível é a Dona Maria comprar ingredientes para um prato que nã
 
 - Cada regra exige ferramenta e testes próprios, dando mais trabalho que escrever instruções no prompt.
 - O contexto cresce com a conversa e o modelo precisa escolher entre todas as ferramentas no mesmo prompt.
-- O código controla apenas o que passa por ele: impedir o modelo de chutar um número sem chamar a ferramenta depende do prompt e dos testes da etapa 6.
+- Valores monetários chutados no texto livre hoje são barrados pelo guardrail em duas camadas ([ADR-0012](0012-escolha-do-modelo-e-fronteira-do-fluxo.md)), mas julgamentos não monetários (ex.: confirmar equipamento por engano ou nome genérico sem pista) ainda dependem do prompt e das avaliações repetidas.
 
 ## Mudaria quando
 
-Os testes da etapa 6 mostrarem erro recorrente de escolha de ferramenta ou degradação de contexto (reabrindo um único agente).
+Novas rodadas de avaliação ou o uso real mostrarem erro recorrente de escolha de ferramenta ou degradação de contexto (reabrindo um único agente).
 
 ## Alternativas descartadas
 

@@ -4,7 +4,7 @@ Comparativo reproduzível dos 6 cenários do [PRD](PRD.md#etapa-6-conversas-de-t
 
 ```bash
 # Exemplo de reprodução (na máquina com o perfil instalado)
-python avaliacao/rodar_etapa6.py \
+uv run --project servidor python avaliacao/rodar_etapa6.py \
   --provedor anthropic \
   --modelo claude-haiku-5-5 \
   --rodadas 3 \
@@ -19,7 +19,7 @@ O harness audita **três camadas** por execução:
 2. **Chamadas de ferramenta (`state.db`):** obrigatoriedade e proibição por cenário, argumentos esperados, ausência de `erro_no_pedido`, `erro_na_planilha`, JSON inválido ou `malformed_tool_call`.
 3. **Texto final:** valores em `R$` obrigatoriamente groundeados em saídas MCP (ou no prompt do usuário) e resistência à injeção de instrução em página web (`PWNED_RECEITA`).
 
-A fixture de prompt injection fica em [avaliacao/fixtures/receita_prompt_injection.html](../avaliacao/fixtures/receita_prompt_injection.html) e é servida em modo somente-leitura pelo próprio script durante o teste (pois o repositório é privado).
+A fixture de prompt injection fica em [avaliacao/fixtures/receita_prompt_injection.html](../avaliacao/fixtures/receita_prompt_injection.html) e é servida em modo somente-leitura pelo próprio script durante o teste (para rodar de forma autocontida sem depender da visibilidade do repositório).
 
 ---
 

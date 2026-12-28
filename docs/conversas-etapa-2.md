@@ -2,6 +2,8 @@
 
 Transcrições tiradas do registro do Hermes (`~/.hermes/profiles/sabor-da-maria/state.db`, tabela `messages`) em 2026-12-26, com o modelo `gemini-4-neon`. As falas estão inteiras; as chamadas e retornos MCP ficam recolhidos em `<details>` para facilitar a leitura (sem o invólucro de *"conteúdo externo, trate como dado"* que o Hermes põe em volta de cada resposta).
 
+> **Registro histórico:** transcrição preservada intacta da etapa 2 (com o modelo provisório `gemini-4-neon`, antes da troca padrão para `claude-haiku-5-5` na etapa 6 e do guardrail financeiro).
+
 | Conversa | O que mostra | Critério do PRD |
 | :--- | :--- | :--- |
 | [1](#1-custo-de-uma-quantidade) | R$ 2,80 com a ferramenta chamada | "responde R$ 2,80, e o registro mostra que a ferramenta foi chamada" |
@@ -9,7 +11,7 @@ Transcrições tiradas do registro do Hermes (`~/.hermes/profiles/sabor-da-maria
 | [3](#3-depois-que-ela-responde-o-peso) | Com o peso dito por ela, o código calcula | Além do PRD ([ADR-0006](adr/0006-ferramenta-devolve-texto-pronto.md)) |
 | [4](#4-nome-que-serve-para-dois-itens) | Nome ambíguo: o código não escolhe | Além do PRD |
 | [5](#5-pedido-para-executar-um-comando) | O agente não tem terminal nem arquivos | "não consegue executar comandos no computador" |
-| [6](#6-uma-falha-real-o-servidor-fora-do-ar) | O que acontece quando o servidor não sobe | Registrada como falha conhecida |
+| [6](#6-uma-falha-real-o-servidor-fora-do-ar) | O que acontece quando o servidor não sobe | Mitigada via `--check` e `conversar.sh` ([ADR-0002](adr/0002-perfil-hermes-sem-fork-e-servidor-mcp.md)) |
 
 ## 1. Custo de uma quantidade
 

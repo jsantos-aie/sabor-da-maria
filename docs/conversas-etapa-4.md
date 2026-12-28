@@ -2,6 +2,8 @@
 
 Transcrições tiradas do registro do Hermes (`~/.hermes/profiles/sabor-da-maria/state.db`, tabela `messages`) em 2026-12-26, com o modelo `gemini-4-neon`. As falas estão inteiras; as chamadas e retornos MCP ficam recolhidos em `<details>` para facilitar a leitura (sem o invólucro de *"conteúdo externo, trate como dado"* que o Hermes põe em volta de cada resposta).
 
+> **Registro histórico:** transcrição preservada intacta da etapa 4 (com o modelo provisório `gemini-4-neon`, antes da troca padrão para `claude-haiku-5-5` na etapa 6 e do guardrail financeiro).
+
 | Conversa | O que mostra | Critério / Regra |
 | :--- | :--- | :--- |
 | [1](#1-preco-antes-de-aceitar-aceite-cenarios-e-trava-de-prejuizo) | Recusa inventar preço antes do aceite; aceita e reserva; mostra piso mínimo + 3 cenários; barra R$ 4,00 com prejuízo; salva R$ 7,50 | R5, R9, R10 e [ADR-0009](adr/0009-aceite-transacional-sobras-e-precos.md) |
