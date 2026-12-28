@@ -16,7 +16,7 @@ Na etapa 4 entram o aceite de pratos, a reserva do estoque, o orçamento compart
 ## Decisão
 
 - **Transações `BEGIN IMMEDIATE`:** `aceitar_prato` carrega a planilha uma única vez, reutiliza a mesma instância de `Estado` e conexão `con` ao chamar `analisar_receita` (sem dupla leitura nem 2ª conexão SQLite), verifica o saldo global (R8) e grava prato, reservas, compras e sobras via métodos de repositório em `estado.py`. Um índice único parcial (`status = 'aceito'`) impede aceitar o mesmo prato duas vezes.
-- **Tabela `estoque_extra`:** guarda sobras de pacotes comprados (e pacotes inteiros quando `desfazer_prato(..., ja_comprou=True)`), com custo unitário médio ponderado em `Decimal`. A planilha `.xlsx` continua intacta.
+- **Tabela `estoque_extra` (em lotes):** guarda cada sobra de pacote comprado (e pacotes inteiros quando `desfazer_prato(..., ja_comprou=True)`) como um lote próprio ligado a `compra_id`, com `custo_unitario` em `Decimal`. Na leitura (`estoque_extra_disponivel`), reservas ativas são abatidas em FIFO e o saldo restante é agregado; ao desfazer uma compra sem efetivá-la, só o lote daquele `compra_id` é removido, sem deriva de custo médio nos lotes anteriores. A planilha `.xlsx` continua intacta.
 - **Desfazer seguro:** `desfazer_prato` recebe `ja_comprou` (`bool`). Com `ja_comprou=False`, verifica se alguma sobra já está reservada por outro prato aceito e, se estiver, recusa (`impedido_por_dependencia`) em vez de corromper o saldo. Com `ja_comprou=True`, marca `compras_prato.efetivada = 1` (mantendo o débito no saldo) e transfere a quantidade usada de volta para `estoque_extra`.
 - **Preços e trava de prejuízo:** `calcular_precos` devolve o detalhamento por ingrediente (tabela `itens_prato`), o mínimo (`CMV ÷ 0,90`, `ROUND_CEILING`, sem lucro) e os 3 cenários do PRD (20%, 30% e 40%). `definir_preco` recusa preços abaixo do mínimo por padrão (`preco_abaixo_do_minimo`), exigindo `confirmar_prejuizo=True` para persistir. `consultar_cardapio` consolida pratos aceitos, preços, saldo, estoque extra e respostas da cozinha.
 
@@ -25,6 +25,7 @@ Na etapa 4 entram o aceite de pratos, a reserva do estoque, o orçamento compart
 - O esquema do SQLite cresce para 7 tabelas (`respostas`, `pesos_unidade`, `estoque_extra`, `pratos`, `reservas_estoque`, `compras_prato` e `itens_prato`) e o servidor MCP passa de 4 para 9 ferramentas.
 - Se a Dona Maria quiser comprar algo que falta sem saber o tamanho/preço do pacote, o aceite espera essa informação (ainda não há estimativa pela web até a etapa 5).
 - Quando dois pratos compartilham a sobra de uma compra, ela precisa desfazer o dependente antes de desfazer o original (com `ja_comprou=False`).
+- `ja_comprou` vale para o prato inteiro (não há marcação parcial por ingrediente quando uma receita exige duas compras complementares).
 
 ## Mudaria quando
 

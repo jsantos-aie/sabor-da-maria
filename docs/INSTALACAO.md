@@ -96,8 +96,10 @@ rm -f ~/.hermes/profiles/sabor-da-maria/local/sabor.db*
 
 ### Reproduzir o benchmark da etapa 6
 
+O script faz backup e restauração automática de `local/sabor.db` ao final (incluindo em caso de erro):
+
 ```bash
-python avaliacao/rodar_etapa6.py --provedor anthropic --modelo claude-haiku-5-5 \
+uv run --project servidor python avaliacao/rodar_etapa6.py --provedor anthropic --modelo claude-haiku-5-5 \
   --rodadas 3 --servir-fixture-ip <IP_PUBLICO> --saida /tmp/etapa6_haiku.json
 ```
 

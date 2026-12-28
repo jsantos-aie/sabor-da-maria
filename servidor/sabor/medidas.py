@@ -133,6 +133,7 @@ _DENSIDADES_G_POR_ML: tuple[tuple[str, Decimal], ...] = (
     ("amendoa", Decimal("0.4")),
     ("cheiro verde", Decimal("0.2")),
     ("salsinha", Decimal("0.2")),
+    ("salsa", Decimal("0.2")),
     ("coentro", Decimal("0.2")),
     ("cebolinha", Decimal("0.2")),
     ("couve", Decimal("0.2")),
@@ -149,6 +150,16 @@ _DENSIDADES_G_POR_ML: tuple[tuple[str, Decimal], ...] = (
 _DENSIDADE_SOLIDO_PADRAO = Decimal("0.8")
 
 
+_DENSIDADES_ORDENADAS: tuple[tuple[str, Decimal], ...] = tuple(
+    sorted(_DENSIDADES_G_POR_ML, key=lambda par: len(par[0]), reverse=True)
+)
+
+
+def _contem_termo(texto_norm: str, termo: str) -> bool:
+    """Casamento por fronteira de palavra para evitar colisões como 'sal' em 'salsinha'."""
+    return re.search(rf"(?:^|\s){re.escape(termo)}(?:\s|$)", texto_norm) is not None
+
+
 def eh_a_gosto(unidade: str) -> bool:
     """Retorna True se a unidade representa 'a gosto' / 'quanto baste'."""
     if not unidade:
@@ -157,18 +168,18 @@ def eh_a_gosto(unidade: str) -> bool:
 
 
 def _eh_liquido(ingrediente_norm: str) -> bool:
-    if any(termo in ingrediente_norm for termo in _TERMOS_LIQUIDOS):
+    if any(_contem_termo(ingrediente_norm, termo) for termo in _TERMOS_LIQUIDOS):
         return True
-    if "leite" in ingrediente_norm:
-        bloqueadores = ("po", "ninho", "condensado", "creme")
+    if _contem_termo(ingrediente_norm, "leite"):
+        bloqueadores = ("po", "ninho", "condensado", "creme", "doce")
         if not any(b in ingrediente_norm.split() for b in bloqueadores):
             return True
     return False
 
 
 def _densidade_g_por_ml(ingrediente_norm: str) -> Decimal:
-    for termo, densidade in _DENSIDADES_G_POR_ML:
-        if termo in ingrediente_norm:
+    for termo, densidade in _DENSIDADES_ORDENADAS:
+        if _contem_termo(ingrediente_norm, termo):
             return densidade
     return _DENSIDADE_SOLIDO_PADRAO
 

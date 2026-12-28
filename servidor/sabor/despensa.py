@@ -7,7 +7,6 @@ Regras do PRD que moram aqui:
 Nada aqui devolve zero para dizer "não sei". Cada situação tem nome próprio.
 """
 
-import re
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
@@ -16,14 +15,13 @@ from pathlib import Path
 from openpyxl import load_workbook
 
 from sabor.dinheiro import centavos
-from sabor.formatacao import remover_acentos
+from sabor.formatacao import mesma_palavra, palavras_busca
 from sabor.unidades import GRAMA, MILILITRO, UNIDADE, ErroUnidade, interpretar_unidade, para_decimal
 
 ABA_ESTOQUE = "Despensa"
 ABA_PRECOS = "Precos"
 
 _GRANDEZA = {GRAMA: "peso", MILILITRO: "volume", UNIDADE: "unidade"}
-_PALAVRAS_VAZIAS = {"de", "da", "do", "das", "dos", "em", "a", "o", "e"}
 
 
 class ErroPlanilha(ValueError):
@@ -74,19 +72,6 @@ class Custo:
     peso_da_unidade: Decimal | None = None
 
 
-def _palavras(texto: str) -> tuple[str, ...]:
-    todas = re.findall(r"[a-z0-9]+", remover_acentos(texto).lower())
-    return tuple(palavra for palavra in todas if palavra not in _PALAVRAS_VAZIAS)
-
-
-def _mesma_palavra(a: str, b: str) -> bool:
-    """Igual, ou singular e plural da mesma palavra ("ovo" e "ovos", "tomate" e "tomates")."""
-    if a == b:
-        return True
-    curta, longa = sorted((a, b), key=len)
-    return len(curta) >= 3 and longa in (curta + "s", curta + "es")
-
-
 class Despensa:
     def __init__(self, itens: tuple[Item, ...]):
         self.itens = itens
@@ -100,16 +85,16 @@ class Despensa:
 
     def procurar(self, nome: str) -> tuple[Item, ...]:
         """Itens que batem com o nome pedido. Pode voltar nenhum, um ou vários; nunca escolhe."""
-        pedido = _palavras(nome)
+        pedido = palavras_busca(nome)
         if not pedido:
             return ()
-        exatos = tuple(item for item in self.itens if _palavras(item.nome) == pedido)
+        exatos = tuple(item for item in self.itens if palavras_busca(item.nome) == pedido)
         if exatos:
             return exatos
         return tuple(
             item
             for item in self.itens
-            if all(any(_mesma_palavra(p, q) for q in _palavras(item.nome)) for p in pedido)
+            if all(any(mesma_palavra(p, q) for q in palavras_busca(item.nome)) for p in pedido)
         )
 
     def custo(
@@ -265,7 +250,7 @@ def carregar(caminho: str | Path) -> Despensa:
                 base=medida_compra.base,
                 estoque=_numero(qtd_estoque, nome, "estoque", aceita_zero=True) * medida_estoque.fator,
                 comprado=_numero(qtd_comprada, nome, "quantidade comprada", aceita_zero=False) * medida_compra.fator,
-                preco_total=_numero(preco, nome, "preço", aceita_zero=True),
+                preco_total=_numero(preco, nome, "preço", aceita_zero=False),
                 unidade_original=str(un_comprada).strip(),
             )
         )

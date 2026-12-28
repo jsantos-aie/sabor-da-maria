@@ -21,7 +21,7 @@ from sabor.despensa import Despensa, ErroPlanilha, carregar
 from sabor.dinheiro import centavos, em_reais, em_reais_exato, numero
 from sabor.estado import Categoria, CompraPrato, Estado, normalizar_chave
 from sabor.formatacao import erro_na_planilha, erro_no_pedido, formatar_quantidade, origem_porcoes
-from sabor.precos import avaliar_preco_escolhido, calcular_cmv_e_precos
+from sabor.precos import CHAVE_TAXA_DELIVERY, avaliar_preco_escolhido, calcular_cmv_e_precos
 from sabor.unidades import GRAMA, UNIDADE, ErroUnidade, interpretar_unidade, para_decimal
 from sabor.viabilidade import AnaliseReceita, ErroPedido, analisar_receita, formatar_analise
 
@@ -217,7 +217,7 @@ def _persistir_prato_aceito(
         )
 
     for compra in compras_validadas:
-        estado.registrar_compra_prato(
+        compra_id = estado.registrar_compra_prato(
             con,
             prato_id=prato_id,
             ingrediente=normalizar_chave(compra.ingrediente),
@@ -247,6 +247,7 @@ def _persistir_prato_aceito(
                 compra.sobra,
                 compra.custo_unitario,
                 origem=f"sobra de {analise.prato}",
+                compra_id=compra_id,
             )
 
 
@@ -334,7 +335,9 @@ def _reverter_compras(
             }
     for compra in compras:
         if compra.sobra > 0:
-            estado.remover_estoque_extra(con, compra.ingrediente, compra.base, compra.sobra)
+            estado.remover_estoque_extra(
+                con, compra.ingrediente, compra.base, compra.sobra, compra_id=compra.id
+            )
     return None
 
 
@@ -355,6 +358,7 @@ def _efetivar_compras(
                 compra.quantidade_usada,
                 compra.custo_unitario,
                 origem=f"compra mantida de {prato_nome}",
+                compra_id=compra.id,
             )
         adicionado.append(
             {
@@ -458,6 +462,8 @@ def aceitar_prato(
             + sum((x.usar_do_extra * x.custo_unitario for x in analise.no_extra), Decimal("0"))
             + sum((c.quantidade_usada * c.custo_unitario for c in compras_validadas), Decimal("0"))
         )
+        if custo_total_exato <= 0:
+            return erro_no_pedido("O custo total da receita precisa ser maior que zero para entrar no cardápio.")
         _persistir_prato_aceito(estado, con, analise, compras_validadas, custo_total_exato, custo_compras)
         saldo_restante = estado.saldo_disponivel(con)
 
@@ -558,14 +564,14 @@ def calcular_precos(banco: str | Path, nome_prato: str) -> dict[str, Any]:
         "preco_minimo": {
             "cenario": prec.minimo.nome,
             "preco": em_reais(prec.minimo.preco),
-            "taxa_10_porcento": em_reais(prec.minimo.taxa),
+            CHAVE_TAXA_DELIVERY: em_reais(prec.minimo.taxa),
             "lucro": em_reais(prec.minimo.lucro),
         },
         "cenarios": [
             {
                 "cenario": c.nome,
                 "preco": em_reais(c.preco),
-                "taxa_10_porcento": em_reais(c.taxa),
+                CHAVE_TAXA_DELIVERY: em_reais(c.taxa),
                 "lucro": em_reais(c.lucro),
             }
             for c in prec.cenarios
@@ -629,7 +635,7 @@ def definir_preco(
             "preco_tentado": em_reais(preco_val),
             "preco_minimo": em_reais(prec.minimo.preco),
             "custo_por_porcao": em_reais(prec.cmv_por_porcao_exato),
-            "taxa_10_porcento": em_reais(taxa),
+            CHAVE_TAXA_DELIVERY: em_reais(taxa),
             "prejuizo_por_porcao": prejuizo,
             "falta_perguntar": (
                 f"se ela realmente quer vender {prato.nome} por {em_reais(preco_val)}, "
@@ -643,7 +649,7 @@ def definir_preco(
         "prato": prato.nome,
         "preco": em_reais(preco_val),
         "custo_por_porcao": em_reais(prec.cmv_por_porcao_exato),
-        "taxa_10_porcento": em_reais(taxa),
+        CHAVE_TAXA_DELIVERY: em_reais(taxa),
         "margem_liquida": margem_pct,
         "aviso_custos_fora": _AVISO_CUSTOS_FORA,
     }
@@ -682,7 +688,7 @@ def consultar_cardapio(banco: str | Path) -> dict[str, Any]:
         if prato.preco_definido is not None:
             preco_val, taxa, lucro, margem = avaliar_preco_escolhido(prec.cmv_por_porcao_exato, prato.preco_definido)
             item_prato["preco_definido"] = em_reais(preco_val)
-            item_prato["taxa_10_porcento"] = em_reais(taxa)
+            item_prato[CHAVE_TAXA_DELIVERY] = em_reais(taxa)
             item_prato["margem_liquida"] = f"{numero(margem * Decimal('100'), casas=1)}%"
             if lucro < 0:
                 item_prato["prejuizo_por_porcao"] = em_reais(abs(lucro))

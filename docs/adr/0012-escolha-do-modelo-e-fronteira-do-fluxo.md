@@ -23,7 +23,8 @@ Além da escolha do modelo, as falhas do `gemini-3-flash-preview` (`R2 C1` e `R2
 
 3. **Reconhecer explicitamente a fronteira onde o modelo ainda importa:** o código garante tudo que passa pelas ferramentas, mas não impede sozinho que um modelo mais fraco:
    - interprete uma descrição da receita como confirmação de equipamento (`Flash R2 C1`);
-   - leia `custo_unitario` na listagem da despensa e multiplique de cabeça no texto final (`Flash R2/R3 C2`).
+   - leia `custo_unitario` na listagem da despensa e multiplique de cabeça no texto final (`Flash R2/R3 C2`);
+   - **omita um equipamento/técnica da lista `exigencias`** (o código recusa lista vazia, mas não sabe semanticamente que uma lasanha exige `forno` se o modelo enviar apenas `["panela"]`).
 
 ## O que custa
 

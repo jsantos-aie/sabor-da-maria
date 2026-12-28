@@ -4,7 +4,7 @@ Consultora de cardápio e precificação para delivery construída sobre o [Herm
 
 **Princípio central: o modelo conversa; o código decide.** O LLM interpreta pedidos, pesquisa receitas na web e explica resultados em português simples. Toda conta, conversão de unidade, trava de viabilidade, reserva de estoque e cálculo de preço sai de domínio determinístico em Python (`Decimal`).
 
-> Etapas **1–6 de 7** concluídas (`v0.6.0`, **207 testes offline**, **12 ADRs**). Pendente: instalação em máquina limpa + vídeo (etapa 7).
+> Etapas **1–6 de 7** concluídas (`v0.6.0`, **215 testes offline**, **12 ADRs**). Pendente: instalação em máquina limpa + vídeo (etapa 7).
 
 ---
 
@@ -83,14 +83,14 @@ Transcrições extraídas do `state.db` da VPS: [etapa 2](docs/conversas-etapa-2
 ## Testes e instalação
 
 ```bash
-cd servidor && uv run pytest   # 207 testes offline (~21 s): domínio + protocolo MCP stdio
+cd servidor && uv run pytest   # 215 testes offline (~21 s): domínio + protocolo MCP stdio
 ```
 
 Instalação do Hermes, patch de segurança, variáveis opcionais (`SABOR_PLANILHA`, `SABOR_BANCO`, `SABOR_ORCAMENTO`) e auditorias: [docs/INSTALACAO.md](docs/INSTALACAO.md). Escopo e roadmap: [docs/PRD.md](docs/PRD.md).
 
 ## Limitações conhecidas
 
-- **Fronteira prompt × código ([ADR-0012](docs/adr/0012-escolha-do-modelo-e-fronteira-do-fluxo.md)):** o código trava quando chamado, mas interpretar confirmação de equipamento e não multiplicar `custo_unitario` de cabeça no texto livre ainda dependem do modelo (0 ocorrências no Haiku e Sonnet; mitigável futuramente omitindo `custo_unitario` na listagem geral e validando `R$` pós-resposta).
+- **Fronteira prompt × código ([ADR-0012](docs/adr/0012-escolha-do-modelo-e-fronteira-do-fluxo.md)):** o código trava quando chamado, mas a completude semântica de `exigencias`, a interpretação de confirmação e não multiplicar `custo_unitario` de cabeça no texto livre ainda dependem do modelo (0 ocorrências no Haiku e Sonnet; mitigável futuramente omitindo `custo_unitario` na listagem geral e validando `R$` pós-resposta).
 - **Canal único e perfil fixo:** `config.yaml` assume `cli`, `~/.hermes` e perfil `sabor-da-maria`; outro canal (ex.: Telegram) exige replicar `platform_toolsets` e isolar estado/upload do `.xlsx`.
 - **Falha silenciosa do MCP:** se o servidor não subir, pode ocorrer `malformed_tool_call` sem causa clara (`instalacao/conferir-perfil.sh` diagnostica).
 - **Single-user:** `local/sabor.db` é local; apagar a pasta perde o histórico e trocar de planilha exige zerá-lo.

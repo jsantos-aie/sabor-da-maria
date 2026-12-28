@@ -285,3 +285,21 @@ def test_consultar_lista_expoe_cozinha_ja_registrada_e_preferencias(tmp_path):
         }
     ]
 
+
+def test_buscar_extras_usa_palavra_inteira_e_nao_casa_sal_com_salsinha():
+    from decimal import Decimal
+    from sabor.consulta import _buscar_extras
+    from sabor.estado import EstoqueExtra
+
+    extras = {
+        ("salsinha", "g"): EstoqueExtra("salsinha", "g", Decimal("50"), Decimal("0.05"), "compra", "now"),
+        ("sal grosso", "g"): EstoqueExtra("sal grosso", "g", Decimal("100"), Decimal("0.01"), "compra", "now"),
+    }
+    achados = _buscar_extras(extras, "sal")
+    assert [e.ingrediente for e in achados] == ["sal grosso"]
+
+    extras_so_salsinha = {
+        ("salsinha", "g"): EstoqueExtra("salsinha", "g", Decimal("50"), Decimal("0.05"), "compra", "now"),
+    }
+    assert _buscar_extras(extras_so_salsinha, "sal") == []
+

@@ -17,6 +17,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from sabor.despensa import Despensa, ErroPlanilha, Item, Situacao, carregar
+from sabor.dinheiro import em_reais
 from sabor.estado import (
     Categoria,
     Estado,
@@ -91,6 +92,7 @@ class AnaliseReceita:
     url_receita: str | None = None
     conversoes_caseiras: tuple[ConversaoCaseira, ...] = ()
     cozinha_conhecida: tuple[Resposta, ...] = ()
+    saldo_disponivel: Decimal = Decimal("0")
 
 
 def _validar_url_receita(url_receita: str | None) -> str | None:
@@ -413,17 +415,26 @@ def registrar_resposta_cozinha(
     frase_original: str,
 ) -> dict[str, Any]:
     """Grava no SQLite o que a Dona Maria disse sobre equipamento, técnica, operação ou preferência."""
+    estado = Estado(banco)
     try:
-        resposta = Estado(banco).registrar_resposta(categoria, item, status, frase_original)
+        anterior = estado.buscar_resposta(item)
+    except ValueError:
+        anterior = None
+    try:
+        resposta = estado.registrar_resposta(categoria, item, status, frase_original)
     except ValueError as erro:
         return erro_no_pedido(str(erro))
-    return {
+    saida: dict[str, Any] = {
         "situacao": "registrado",
         "item": resposta.rotulo,
         "categoria": resposta.categoria.value,
         "status": resposta.status.value,
         "frase_original": resposta.frase_original,
     }
+    if anterior is not None and anterior.status is not resposta.status:
+        saida["status_anterior"] = anterior.status.value
+        saida["frase_anterior"] = anterior.frase_original
+    return saida
 
 
 def registrar_peso_de_unidade(
@@ -557,6 +568,7 @@ def analisar_receita(
     cozinha_conhecida = tuple(
         r for r in estado_obj.listar_respostas(con) if r.categoria is not Categoria.PREFERENCIA
     )
+    saldo_disponivel = estado_obj.saldo_disponivel(con)
 
     return AnaliseReceita(
         situacao=situacao,
@@ -577,6 +589,7 @@ def analisar_receita(
         url_receita=url_validada,
         conversoes_caseiras=tuple(conversoes),
         cozinha_conhecida=cozinha_conhecida,
+        saldo_disponivel=saldo_disponivel,
     )
 
 
@@ -618,6 +631,7 @@ def formatar_analise(analise: AnaliseReceita) -> dict[str, Any]:
         "prato": analise.prato,
         "porcoes": porcoes_txt,
         "origem_porcoes": origem_txt,
+        "saldo_disponivel": em_reais(analise.saldo_disponivel),
         "tem_na_despensa": tem_na_despensa,
         "falta_comprar": falta_comprar,
     }

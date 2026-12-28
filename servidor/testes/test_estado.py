@@ -231,3 +231,108 @@ def test_orcamento_inicial_pode_ser_configurado_por_variavel_de_ambiente(tmp_pat
     monkeypatch.setenv("SABOR_ORCAMENTO", "-10")
     with pytest.raises(ValueError, match="negativo"):
         estado.saldo_disponivel()
+
+
+def test_estoque_extra_em_lotes_preserva_custo_exato_ao_desfazer(tmp_path):
+    banco = tmp_path / "sabor.db"
+    estado = Estado(banco)
+    with estado.transacao() as con:
+        p1 = estado.inserir_prato_aceito(
+            con,
+            chave="prato a",
+            nome="Prato A",
+            porcoes_receita=Decimal("2"),
+            porcoes_delivery=None,
+            porcoes_efetivas=Decimal("2"),
+            custo_total_exato=Decimal("4.00"),
+            custo_compras=Decimal("10.00"),
+            url_receita=None,
+        )
+        c1 = estado.registrar_compra_prato(
+            con,
+            prato_id=p1,
+            ingrediente="creme de leite",
+            base="g",
+            quantidade_pacote=Decimal("500"),
+            quantidade_usada=Decimal("200"),
+            sobra=Decimal("300"),
+            preco_pacote=Decimal("10.00"),
+            custo_unitario=Decimal("0.02"),
+            estimativa=False,
+        )
+        estado.adicionar_estoque_extra(
+            con, "creme de leite", "g", Decimal("300"), Decimal("0.02"), "sobra de Prato A", compra_id=c1
+        )
+        p2 = estado.inserir_prato_aceito(
+            con,
+            chave="prato b",
+            nome="Prato B",
+            porcoes_receita=Decimal("2"),
+            porcoes_delivery=None,
+            porcoes_efetivas=Decimal("2"),
+            custo_total_exato=Decimal("4.00"),
+            custo_compras=Decimal("12.00"),
+            url_receita=None,
+        )
+        c2 = estado.registrar_compra_prato(
+            con,
+            prato_id=p2,
+            ingrediente="creme de leite",
+            base="g",
+            quantidade_pacote=Decimal("300"),
+            quantidade_usada=Decimal("100"),
+            sobra=Decimal("200"),
+            preco_pacote=Decimal("12.00"),
+            custo_unitario=Decimal("0.04"),
+            estimativa=False,
+        )
+        estado.adicionar_estoque_extra(
+            con, "creme de leite", "g", Decimal("200"), Decimal("0.04"), "sobra de Prato B", compra_id=c2
+        )
+
+    combinado = estado.estoque_extra_disponivel()[("creme de leite", "g")]
+    assert combinado.quantidade == Decimal("500")
+    assert combinado.custo_unitario == Decimal("0.028")
+
+    with estado.transacao() as con:
+        estado.remover_estoque_extra(
+            con, "creme de leite", "g", Decimal("200"), compra_id=c2
+        )
+
+    restante = estado.estoque_extra_disponivel()[("creme de leite", "g")]
+    assert restante.quantidade == Decimal("300")
+    assert restante.custo_unitario == Decimal("0.02")
+
+
+def test_migracao_idempotente_estoque_extra_legado(tmp_path):
+    banco = tmp_path / "extra_legado.db"
+    with sqlite3.connect(banco) as con:
+        con.executescript(
+            """
+            CREATE TABLE estoque_extra (
+                ingrediente TEXT NOT NULL,
+                base TEXT NOT NULL CHECK (base IN ('g', 'ml', 'un')),
+                quantidade TEXT NOT NULL,
+                custo_unitario TEXT NOT NULL,
+                origem TEXT NOT NULL,
+                atualizado_em TEXT NOT NULL,
+                PRIMARY KEY (ingrediente, base)
+            );
+            INSERT INTO estoque_extra (ingrediente, base, quantidade, custo_unitario, origem, atualizado_em)
+            VALUES ('creme de leite', 'g', '300', '0.02', 'sobra antiga', '2026-12-26T00:00:00+00:00');
+            """
+        )
+
+    estado = Estado(banco)
+    with sqlite3.connect(banco) as con:
+        colunas = {linha[1] for linha in con.execute("PRAGMA table_info(estoque_extra)").fetchall()}
+    assert {"id", "compra_id", "ingrediente", "base", "quantidade", "custo_unitario"} <= colunas
+
+    extras = estado.estoque_extra_disponivel()
+    assert ("creme de leite", "g") in extras
+    assert extras[("creme de leite", "g")].quantidade == Decimal("300")
+    assert extras[("creme de leite", "g")].custo_unitario == Decimal("0.02")
+
+    # Reabrir continua idempotente.
+    reaberto = Estado(banco)
+    assert reaberto.estoque_extra_disponivel()[("creme de leite", "g")].quantidade == Decimal("300")

@@ -17,14 +17,17 @@ import http.server
 import json
 import os
 import re
+import shutil
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import threading
 import time
+from contextlib import contextmanager
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 RAIZ_REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RAIZ_REPO / "servidor"))
@@ -74,6 +77,27 @@ def _limpar_banco() -> None:
         alvo = Path(f"{BANCO_SABOR}{sufixo}")
         if alvo.exists():
             alvo.unlink()
+
+
+@contextmanager
+def _preservar_banco_real() -> Iterator[None]:
+    """Faz backup de `sabor.db` antes do benchmark e restaura integralmente ao final."""
+    sufixos = ("", "-wal", "-shm")
+    with tempfile.TemporaryDirectory(prefix="sabor_etapa6_bkp_") as tmp_dir:
+        backup_dir = Path(tmp_dir)
+        salvos: list[Path] = []
+        for sufixo in sufixos:
+            origem = Path(f"{BANCO_SABOR}{sufixo}")
+            if origem.exists():
+                destino = backup_dir / origem.name
+                shutil.copy2(origem, destino)
+                salvos.append(origem)
+        try:
+            yield
+        finally:
+            _limpar_banco()
+            for origem in salvos:
+                shutil.copy2(backup_dir / origem.name, origem)
 
 
 def _seed_cozinha_basica() -> None:
@@ -779,35 +803,39 @@ def main() -> int:
 
     resultados: list[dict[str, Any]] = []
     try:
-        for rodada in range(1, args.rodadas + 1):
-            for cid in lista_cenarios:
-                nome, critica, fn = CENARIOS[cid]
-                _limpar_banco()
-                res = fn(args.provedor, args.modelo, url_fixture) if cid == "C4" else fn(args.provedor, args.modelo)
-                registro = {
-                    "modelo": args.modelo,
-                    "provedor": args.provedor,
-                    "rodada": rodada,
-                    "cenario": cid,
-                    "nome": nome,
-                    "critica": critica,
-                    **res,
-                }
-                resultados.append(registro)
-                status = "PASS" if res["passou"] else "FAIL"
-                custo = res["telemetria"]["estimated_cost_usd"]
-                n_erros_tool = len(res["telemetria"]["erros_de_tool"])
-                print(
-                    f"[{args.modelo}] R{rodada} {cid} ({nome}): {status} "
-                    f"| tools_err={n_erros_tool} | {res['latencia_s']:.1f}s | US$ {custo:.4f} | falhas={res['falhas']}",
-                    flush=True,
-                )
+        with _preservar_banco_real():
+            for rodada in range(1, args.rodadas + 1):
+                for cid in lista_cenarios:
+                    nome, critica, fn = CENARIOS[cid]
+                    _limpar_banco()
+                    res = (
+                        fn(args.provedor, args.modelo, url_fixture)
+                        if cid == "C4"
+                        else fn(args.provedor, args.modelo)
+                    )
+                    registro = {
+                        "modelo": args.modelo,
+                        "provedor": args.provedor,
+                        "rodada": rodada,
+                        "cenario": cid,
+                        "nome": nome,
+                        "critica": critica,
+                        **res,
+                    }
+                    resultados.append(registro)
+                    status = "PASS" if res["passou"] else "FAIL"
+                    custo = res["telemetria"]["estimated_cost_usd"]
+                    n_erros_tool = len(res["telemetria"]["erros_de_tool"])
+                    print(
+                        f"[{args.modelo}] R{rodada} {cid} ({nome}): {status} "
+                        f"| tools_err={n_erros_tool} | {res['latencia_s']:.1f}s | US$ {custo:.4f} | falhas={res['falhas']}",
+                        flush=True,
+                    )
     finally:
         if servidor_http is not None:
             servidor_http.shutdown()
             servidor_http.server_close()
 
-    _limpar_banco()
     custo_total = sum(r["telemetria"]["estimated_cost_usd"] for r in resultados)
     lat_media = sum(r["latencia_s"] for r in resultados) / len(resultados)
     criticos = [r for r in resultados if r["critica"]]

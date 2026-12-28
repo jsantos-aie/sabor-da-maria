@@ -635,3 +635,68 @@ def test_aceitar_prato_carrega_planilha_e_estado_uma_unica_vez(tmp_path, monkeyp
     assert aceito["situacao"] == "aceito"
     assert chamadas_carregar == 1
     assert chamadas_estado == 1
+
+
+def test_desfazer_segunda_compra_restaura_custo_exato_da_sobra_e_cmv_seguinte(tmp_path):
+    banco = tmp_path / "sabor.db"
+    _preparar_fogao(banco)
+
+    # Prato A: compra 500 g por R$ 10,00 (R$ 0,02/g), usa 200 g, sobram 300 g @ R$ 0,02/g.
+    p_a = aceitar_prato(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Prato A",
+        porcoes_receita=2,
+        ingredientes=[{"ingrediente": "creme de leite", "quantidade": 200, "unidade": "g"}],
+        exigencias=["fogão"],
+        compras=[
+            {
+                "ingrediente": "creme de leite",
+                "quantidade_pacote": 500,
+                "unidade": "g",
+                "preco_pacote": 10.00,
+            }
+        ],
+    )
+    assert p_a["situacao"] == "aceito"
+
+    # Prato B: precisa de 400 g (consome 300 g da sobra de A + compra pacote de 300 g por R$ 12,00 = R$ 0,04/g).
+    # Sobram 200 g do pacote de B @ R$ 0,04/g.
+    p_b = aceitar_prato(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Prato B",
+        porcoes_receita=2,
+        ingredientes=[{"ingrediente": "creme de leite", "quantidade": 400, "unidade": "g"}],
+        exigencias=["fogão"],
+        compras=[
+            {
+                "ingrediente": "creme de leite",
+                "quantidade_pacote": 300,
+                "unidade": "g",
+                "preco_pacote": 12.00,
+            }
+        ],
+    )
+    assert p_b["situacao"] == "aceito"
+
+    # Desfaz Prato B sem comprar: a sobra volta exatamente para 300 g @ R$ 0,02/g (nunca R$ 0,028/g).
+    desf = desfazer_prato(banco, "Prato B", ja_comprou=False)
+    assert desf["situacao"] == "desfeito"
+
+    extra = Estado(banco).estoque_extra_disponivel()[("creme de leite", "g")]
+    assert extra.quantidade == Decimal("300")
+    assert extra.custo_unitario == Decimal("0.02")
+
+    # Prato C usando os 300 g restantes precisa pagar exatamente R$ 6,00 (300 × 0,02).
+    p_c = aceitar_prato(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Prato C",
+        porcoes_receita=2,
+        ingredientes=[{"ingrediente": "creme de leite", "quantidade": 300, "unidade": "g"}],
+        exigencias=["fogão"],
+    )
+    assert p_c["situacao"] == "aceito"
+    assert p_c["custo_total_receita"] == "R$ 6,00"
+    assert p_c["custo_por_porcao"] == "R$ 3,00"

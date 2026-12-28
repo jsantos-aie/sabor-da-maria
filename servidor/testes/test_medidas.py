@@ -171,3 +171,35 @@ def test_resolver_unidade_ou_medida_unifica_padrao_e_caseira():
 
     with pytest.raises(ErroMedida):
         resolver_unidade_ou_medida("medida inexistente", Decimal("1"), ingrediente="Sal")
+
+
+def test_densidades_nao_sofrem_colisao_por_substring():
+    # Regressão: "sal" não pode casar com "salsinha"/"salsa"; "pimenta" não pode casar com "pimentão";
+    # "leite" não pode classificar "doce de leite" como líquido.
+    salsinha = converter_medida_caseira("colher de sopa", Decimal("1"), ingrediente="salsinha")
+    assert (salsinha.quantidade, salsinha.base) == (Decimal("3.0"), "g")
+
+    salsa = converter_medida_caseira("colher de sopa", Decimal("1"), ingrediente="salsa")
+    assert (salsa.quantidade, salsa.base) == (Decimal("3.0"), "g")
+
+    pimentao = converter_medida_caseira("colher de sopa", Decimal("1"), ingrediente="pimentão")
+    assert (pimentao.quantidade, pimentao.base) == (Decimal("12.0"), "g")
+
+    doce = converter_medida_caseira("colher de sopa", Decimal("1"), ingrediente="doce de leite")
+    assert (doce.quantidade, doce.base) == (Decimal("12.0"), "g")
+
+    # Casos válidos continuam exatos.
+    sal = converter_medida_caseira("colher de sopa", Decimal("1"), ingrediente="sal")
+    assert (sal.quantidade, sal.base) == (Decimal("15.0"), "g")
+
+    sal_grosso = converter_medida_caseira("colher de sopa", Decimal("1"), ingrediente="sal grosso")
+    assert (sal_grosso.quantidade, sal_grosso.base) == (Decimal("15.0"), "g")
+
+    pimenta = converter_medida_caseira("colher de sopa", Decimal("1"), ingrediente="pimenta do reino")
+    assert (pimenta.quantidade, pimenta.base) == (Decimal("7.5"), "g")
+
+    leite = converter_medida_caseira("colher de sopa", Decimal("1"), ingrediente="leite")
+    assert (leite.quantidade, leite.base) == (Decimal("15"), "ml")
+
+    leite_coco = converter_medida_caseira("colher de sopa", Decimal("1"), ingrediente="leite de coco")
+    assert (leite_coco.quantidade, leite_coco.base) == (Decimal("15"), "ml")

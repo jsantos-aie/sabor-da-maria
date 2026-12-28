@@ -11,7 +11,7 @@ from typing import Any
 from sabor.despensa import Custo, Despensa, ErroPlanilha, Item, Situacao, carregar
 from sabor.dinheiro import centavos, em_reais, em_reais_exato
 from sabor.estado import Categoria, Estado, EstoqueExtra, PesoUnidade, Resposta, normalizar_chave
-from sabor.formatacao import erro_na_planilha, erro_no_pedido, formatar_quantidade
+from sabor.formatacao import erro_na_planilha, erro_no_pedido, formatar_quantidade, mesma_palavra, palavras_busca
 from sabor.medidas import ErroMedida, eh_a_gosto, resolver_unidade_ou_medida
 from sabor.unidades import GRAMA, UNIDADE, ErroUnidade, para_decimal
 
@@ -69,11 +69,17 @@ def _descrever_extra(extra: EstoqueExtra) -> dict[str, str]:
 
 
 def _buscar_extras(extras: dict[tuple[str, str], EstoqueExtra], ingrediente: str) -> list[EstoqueExtra]:
-    chave_pedido = normalizar_chave(ingrediente)
-    exatos = [extra for (chave, _), extra in extras.items() if chave == chave_pedido]
+    pedido = palavras_busca(ingrediente)
+    if not pedido:
+        return []
+    exatos = [extra for (chave, _), extra in extras.items() if palavras_busca(chave) == pedido]
     if exatos:
         return exatos
-    return [extra for (chave, _), extra in extras.items() if chave_pedido in chave]
+    return [
+        extra
+        for (chave, _), extra in extras.items()
+        if all(any(mesma_palavra(p, q) for q in palavras_busca(chave)) for p in pedido)
+    ]
 
 
 def _calculado(

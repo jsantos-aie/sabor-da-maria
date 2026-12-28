@@ -522,3 +522,66 @@ def test_avaliar_receita_expoe_cozinha_ja_registrada_quando_falta_exigencia(tmp_
         {"item": "fogão", "categoria": "equipamento", "status": "sim"}
     ]
     assert not _tem_numero(resposta)
+
+
+def test_avaliar_receita_expoe_saldo_disponivel_atualizado(tmp_path):
+    from sabor.cardapio import aceitar_prato
+
+    banco = tmp_path / "sabor.db"
+    registrar_resposta_cozinha(banco, "equipamento", "fogão", "sim", "Tenho fogão.")
+
+    inicial = avaliar_receita(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Frango cremoso",
+        porcoes_receita=4,
+        ingredientes=[{"ingrediente": "creme de leite", "quantidade": 200, "unidade": "g"}],
+        exigencias=["fogão"],
+    )
+    assert inicial["saldo_disponivel"] == "R$ 80,00"
+    assert not _tem_numero(inicial)
+
+    aceitar_prato(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Frango cremoso",
+        porcoes_receita=4,
+        ingredientes=[{"ingrediente": "creme de leite", "quantidade": 200, "unidade": "g"}],
+        exigencias=["fogão"],
+        compras=[
+            {
+                "ingrediente": "creme de leite",
+                "quantidade_pacote": 500,
+                "unidade": "g",
+                "preco_pacote": 10.00,
+            }
+        ],
+    )
+
+    depois = avaliar_receita(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Outro prato",
+        porcoes_receita=2,
+        ingredientes=[{"ingrediente": "batata", "quantidade": 500, "unidade": "g"}],
+        exigencias=["fogão"],
+    )
+    assert depois["saldo_disponivel"] == "R$ 70,00"
+    assert not _tem_numero(depois)
+
+
+def test_registrar_resposta_rastreia_mudanca_de_status(tmp_path):
+    banco = tmp_path / "sabor.db"
+    primeira = registrar_resposta_cozinha(banco, "equipamento", "forno", "nao", "Não tenho forno.")
+    assert "status_anterior" not in primeira
+    assert "frase_anterior" not in primeira
+
+    mudou = registrar_resposta_cozinha(banco, "equipamento", "forno", "sim", "Comprei um forno.")
+    assert mudou["status"] == "sim"
+    assert mudou["status_anterior"] == "nao"
+    assert mudou["frase_anterior"] == "Não tenho forno."
+    assert not _tem_numero(mudou)
+
+    repetiu = registrar_resposta_cozinha(banco, "equipamento", "forno", "sim", "Tenho forno mesmo.")
+    assert "status_anterior" not in repetiu
+    assert "frase_anterior" not in repetiu

@@ -145,13 +145,14 @@ CREATE TABLE IF NOT EXISTS pesos_unidade (
     atualizado_em TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS estoque_extra (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    compra_id INTEGER REFERENCES compras_prato(id) ON DELETE SET NULL,
     ingrediente TEXT NOT NULL,
     base TEXT NOT NULL CHECK (base IN ('g', 'ml', 'un')),
     quantidade TEXT NOT NULL,
     custo_unitario TEXT NOT NULL,
     origem TEXT NOT NULL,
-    atualizado_em TEXT NOT NULL,
-    PRIMARY KEY (ingrediente, base)
+    atualizado_em TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS pratos (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -272,6 +273,33 @@ def _migrar_esquema(con: sqlite3.Connection) -> None:
             "ALTER TABLE compras_prato "
             "ADD COLUMN estimativa INTEGER NOT NULL DEFAULT 0 CHECK (estimativa IN (0, 1))"
         )
+
+    if "id" not in _colunas(con, "estoque_extra"):
+        con.execute(
+            """
+            CREATE TABLE estoque_extra_nova (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                compra_id INTEGER REFERENCES compras_prato(id) ON DELETE SET NULL,
+                ingrediente TEXT NOT NULL,
+                base TEXT NOT NULL CHECK (base IN ('g', 'ml', 'un')),
+                quantidade TEXT NOT NULL,
+                custo_unitario TEXT NOT NULL,
+                origem TEXT NOT NULL,
+                atualizado_em TEXT NOT NULL
+            )
+            """
+        )
+        con.execute(
+            """
+            INSERT INTO estoque_extra_nova (
+                compra_id, ingrediente, base, quantidade, custo_unitario, origem, atualizado_em
+            )
+            SELECT NULL, ingrediente, base, quantidade, custo_unitario, origem, atualizado_em
+            FROM estoque_extra
+            """
+        )
+        con.execute("DROP TABLE estoque_extra")
+        con.execute("ALTER TABLE estoque_extra_nova RENAME TO estoque_extra")
 
 
 class Estado:
@@ -507,8 +535,8 @@ class Estado:
 
     def _ler_estoque_extra_disponivel(self, con: sqlite3.Connection) -> dict[tuple[str, str], EstoqueExtra]:
         extras = con.execute(
-            "SELECT ingrediente, base, quantidade, custo_unitario, origem, atualizado_em "
-            "FROM estoque_extra ORDER BY ingrediente, base"
+            "SELECT id, ingrediente, base, quantidade, custo_unitario, origem, atualizado_em "
+            "FROM estoque_extra ORDER BY id ASC"
         ).fetchall()
         reservados = con.execute(
             """
@@ -523,19 +551,48 @@ class Estado:
             chave = (normalizar_chave(linha["ingrediente"]), linha["base"])
             res_map[chave] = res_map.get(chave, Decimal("0")) + para_decimal(linha["quantidade"])
 
-        disponiveis: dict[tuple[str, str], EstoqueExtra] = {}
+        # Desconta reservas em ordem FIFO dos lotes mais antigos e agrega o saldo restante.
+        agrupados: dict[tuple[str, str], dict[str, object]] = {}
         for linha in extras:
             chave = (normalizar_chave(linha["ingrediente"]), linha["base"])
-            qtd = para_decimal(linha["quantidade"]) - res_map.get(chave, Decimal("0"))
-            if qtd > 0:
-                disponiveis[chave] = EstoqueExtra(
-                    ingrediente=linha["ingrediente"],
-                    base=linha["base"],
-                    quantidade=qtd,
-                    custo_unitario=para_decimal(linha["custo_unitario"]),
-                    origem=linha["origem"],
-                    atualizado_em=linha["atualizado_em"],
-                )
+            qtd_lote = para_decimal(linha["quantidade"])
+            a_descontar = res_map.get(chave, Decimal("0"))
+            if a_descontar > 0:
+                consumido = min(qtd_lote, a_descontar)
+                qtd_lote -= consumido
+                res_map[chave] = a_descontar - consumido
+            if qtd_lote <= 0:
+                continue
+            custo_lote = para_decimal(linha["custo_unitario"])
+            bucket = agrupados.get(chave)
+            if bucket is None:
+                agrupados[chave] = {
+                    "ingrediente": linha["ingrediente"],
+                    "base": linha["base"],
+                    "quantidade": qtd_lote,
+                    "valor_total": qtd_lote * custo_lote,
+                    "origem": linha["origem"],
+                    "atualizado_em": linha["atualizado_em"],
+                }
+            else:
+                bucket["quantidade"] = bucket["quantidade"] + qtd_lote  # type: ignore[operator]
+                bucket["valor_total"] = bucket["valor_total"] + qtd_lote * custo_lote  # type: ignore[operator]
+                bucket["origem"] = linha["origem"]
+                bucket["atualizado_em"] = linha["atualizado_em"]
+
+        disponiveis: dict[tuple[str, str], EstoqueExtra] = {}
+        for chave, bucket in agrupados.items():
+            qtd_total = bucket["quantidade"]
+            valor_total = bucket["valor_total"]
+            assert isinstance(qtd_total, Decimal) and isinstance(valor_total, Decimal)
+            disponiveis[chave] = EstoqueExtra(
+                ingrediente=str(bucket["ingrediente"]),
+                base=str(bucket["base"]),
+                quantidade=qtd_total,
+                custo_unitario=valor_total / qtd_total,
+                origem=str(bucket["origem"]),
+                atualizado_em=str(bucket["atualizado_em"]),
+            )
         return disponiveis
 
     def estoque_extra_disponivel(
@@ -592,35 +649,20 @@ class Estado:
         quantidade: Decimal,
         custo_unitario: Decimal,
         origem: str,
+        *,
+        compra_id: int | None = None,
     ) -> None:
         if quantidade <= 0:
             return
         agora = _agora_utc()
         chave_norm = normalizar_chave(ingrediente)
-        atual = con.execute(
-            "SELECT ingrediente, quantidade, custo_unitario FROM estoque_extra WHERE ingrediente = ? AND base = ?",
-            (chave_norm, base),
-        ).fetchone()
-        if atual is None:
-            con.execute(
-                """
-                INSERT INTO estoque_extra (ingrediente, base, quantidade, custo_unitario, origem, atualizado_em)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """,
-                (chave_norm, base, str(quantidade), str(custo_unitario), origem, agora),
-            )
-            return
-        qtd_atual = para_decimal(atual["quantidade"])
-        custo_atual = para_decimal(atual["custo_unitario"])
-        nova_qtd = qtd_atual + quantidade
-        novo_custo = (qtd_atual * custo_atual + quantidade * custo_unitario) / nova_qtd
         con.execute(
             """
-            UPDATE estoque_extra
-            SET quantidade = ?, custo_unitario = ?, origem = ?, atualizado_em = ?
-            WHERE ingrediente = ? AND base = ?
+            INSERT INTO estoque_extra (
+                compra_id, ingrediente, base, quantidade, custo_unitario, origem, atualizado_em
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
-            (str(nova_qtd), str(novo_custo), origem, agora, chave_norm, base),
+            (compra_id, chave_norm, base, str(quantidade), str(custo_unitario), origem, agora),
         )
 
     def remover_estoque_extra(
@@ -629,25 +671,33 @@ class Estado:
         ingrediente: str,
         base: str,
         quantidade: Decimal,
+        *,
+        compra_id: int | None = None,
     ) -> None:
-        chave_norm = normalizar_chave(ingrediente)
-        atual = con.execute(
-            "SELECT quantidade FROM estoque_extra WHERE ingrediente = ? AND base = ?",
-            (chave_norm, base),
-        ).fetchone()
-        if atual is None:
+        if compra_id is not None:
+            con.execute("DELETE FROM estoque_extra WHERE compra_id = ?", (compra_id,))
             return
-        nova_qtd = para_decimal(atual["quantidade"]) - quantidade
-        if nova_qtd <= 0:
-            con.execute(
-                "DELETE FROM estoque_extra WHERE ingrediente = ? AND base = ?",
-                (chave_norm, base),
-            )
-        else:
-            con.execute(
-                "UPDATE estoque_extra SET quantidade = ?, atualizado_em = ? WHERE ingrediente = ? AND base = ?",
-                (str(nova_qtd), _agora_utc(), chave_norm, base),
-            )
+        chave_norm = normalizar_chave(ingrediente)
+        lotes = con.execute(
+            "SELECT id, quantidade FROM estoque_extra WHERE ingrediente = ? AND base = ? ORDER BY id DESC",
+            (chave_norm, base),
+        ).fetchall()
+        restante = quantidade
+        agora = _agora_utc()
+        for lote in lotes:
+            if restante <= 0:
+                break
+            qtd_lote = para_decimal(lote["quantidade"])
+            if qtd_lote <= restante:
+                con.execute("DELETE FROM estoque_extra WHERE id = ?", (lote["id"],))
+                restante -= qtd_lote
+            else:
+                nova_qtd = qtd_lote - restante
+                con.execute(
+                    "UPDATE estoque_extra SET quantidade = ?, atualizado_em = ? WHERE id = ?",
+                    (str(nova_qtd), agora, lote["id"]),
+                )
+                restante = Decimal("0")
 
     def pratos_dependentes_de_extra(
         self,
@@ -819,8 +869,8 @@ class Estado:
         preco_pacote: Decimal,
         custo_unitario: Decimal,
         estimativa: bool,
-    ) -> None:
-        con.execute(
+    ) -> int:
+        cur = con.execute(
             """
             INSERT INTO compras_prato (
                 prato_id, ingrediente, base, quantidade_pacote, quantidade_usada,
@@ -839,6 +889,8 @@ class Estado:
                 1 if estimativa else 0,
             ),
         )
+        assert cur.lastrowid is not None
+        return int(cur.lastrowid)
 
     def efetivar_compra_prato(self, con: sqlite3.Connection, compra_id: int) -> None:
         con.execute("UPDATE compras_prato SET efetivada = 1 WHERE id = ?", (compra_id,))

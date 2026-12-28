@@ -169,6 +169,7 @@ def test_estoque_e_preco_em_grandezas_diferentes_e_erro(criar_planilha):
     "precos",
     [
         [("Arroz", 5, "kg", None)],  # sem preço
+        [("Arroz", 5, "kg", 0)],  # preço zero
         [("Arroz", 0, "kg", 24.9)],  # quantidade comprada zero
         [("Arroz", 5, "kg", -1)],  # preço negativo
     ],

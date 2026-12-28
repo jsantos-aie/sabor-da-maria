@@ -1,9 +1,12 @@
 """Helpers compartilhados de normalização de texto e formatação de respostas."""
 
+import re
 import unicodedata
 from decimal import Decimal
 
 from sabor.dinheiro import numero
+
+_PALAVRAS_VAZIAS = frozenset({"de", "da", "do", "das", "dos", "em", "a", "o", "e"})
 
 
 def remover_acentos(texto: str) -> str:
@@ -11,6 +14,20 @@ def remover_acentos(texto: str) -> str:
     return "".join(
         letra for letra in unicodedata.normalize("NFKD", str(texto)) if not unicodedata.combining(letra)
     )
+
+
+def palavras_busca(texto: str) -> tuple[str, ...]:
+    """Extrai palavras alfanuméricas relevantes (minúsculas, sem acentos nem preposições)."""
+    todas = re.findall(r"[a-z0-9]+", remover_acentos(texto).lower())
+    return tuple(palavra for palavra in todas if palavra not in _PALAVRAS_VAZIAS)
+
+
+def mesma_palavra(a: str, b: str) -> bool:
+    """Igual, ou singular e plural regular da mesma palavra ('ovo'/'ovos', 'tomate'/'tomates')."""
+    if a == b:
+        return True
+    curta, longa = sorted((a, b), key=len)
+    return len(curta) >= 3 and longa in (curta + "s", curta + "es")
 
 
 def formatar_quantidade(valor: Decimal, base: str) -> str:
