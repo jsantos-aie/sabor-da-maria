@@ -44,7 +44,8 @@ hermes profile install "$copia" --alias --force -y
 gateway_status="$(hermes gateway status 2>/dev/null || true)"
 if printf '%s\n' "$gateway_status" | grep -q "Running manually"; then
   hermes gateway stop
-elif printf '%s\n' "$gateway_status" | grep -Eqi "running|active"; then
+elif ! printf '%s\n' "$gateway_status" | grep -Eqi "not running|inactive|stopped" \
+  && printf '%s\n' "$gateway_status" | grep -Eqi "running|active"; then
   echo "AVISO: há um serviço de gateway do Hermes ativo; reinicie-o para carregar o novo perfil/MCP." >&2
 fi
 

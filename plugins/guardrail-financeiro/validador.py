@@ -94,7 +94,7 @@ def _extrair_texto_de_content(content: Any) -> str:
 
 
 def _coletar_autorizados_recursivo(obj: Any, destino: set[Decimal], *, profundidade: int = 0) -> None:
-    if profundidade > 6:
+    if profundidade > 20:
         return
     if isinstance(obj, dict):
         for valor in obj.values():
