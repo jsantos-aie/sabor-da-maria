@@ -7,19 +7,7 @@ from sabor.consulta import consultar
 from sabor.estado import Estado
 from sabor.viabilidade import avaliar_receita, registrar_resposta_cozinha
 
-from conftest import PLANILHA_REAL
-
-
-def _tem_numero(valor):
-    if isinstance(valor, bool):
-        return False
-    if isinstance(valor, (int, float)):
-        return True
-    if isinstance(valor, dict):
-        return any(_tem_numero(v) for v in valor.values())
-    if isinstance(valor, list):
-        return any(_tem_numero(v) for v in valor)
-    return False
+from conftest import PLANILHA_REAL, tem_numero as _tem_numero
 
 
 def _preparar_fogao(banco):
@@ -607,3 +595,43 @@ def test_consultar_cardapio_separa_cozinha_e_preferencias(tmp_path):
         }
     ]
     assert not _tem_numero(cardapio)
+
+
+def test_aceitar_prato_carrega_planilha_e_estado_uma_unica_vez(tmp_path, monkeypatch):
+    import sabor.cardapio as cardapio_mod
+    import sabor.viabilidade as viab_mod
+    from sabor.despensa import carregar as carregar_real
+    from sabor.estado import Estado as EstadoReal
+
+    banco = tmp_path / "sabor.db"
+    _preparar_fogao(banco)
+
+    chamadas_carregar = 0
+    chamadas_estado = 0
+
+    def carregar_contado(caminho):
+        nonlocal chamadas_carregar
+        chamadas_carregar += 1
+        return carregar_real(caminho)
+
+    def estado_contado(caminho):
+        nonlocal chamadas_estado
+        chamadas_estado += 1
+        return EstadoReal(caminho)
+
+    monkeypatch.setattr(cardapio_mod, "carregar", carregar_contado)
+    monkeypatch.setattr(viab_mod, "carregar", carregar_contado)
+    monkeypatch.setattr(cardapio_mod, "Estado", estado_contado)
+    monkeypatch.setattr(viab_mod, "Estado", estado_contado)
+
+    aceito = aceitar_prato(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Frango único",
+        porcoes_receita=4,
+        ingredientes=[{"ingrediente": "peito de frango", "quantidade": 500, "unidade": "g"}],
+        exigencias=["fogão"],
+    )
+    assert aceito["situacao"] == "aceito"
+    assert chamadas_carregar == 1
+    assert chamadas_estado == 1

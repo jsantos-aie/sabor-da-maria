@@ -8,19 +8,7 @@ from sabor.viabilidade import (
     registrar_resposta_cozinha,
 )
 
-from conftest import PLANILHA_REAL
-
-
-def _tem_numero(valor):
-    if isinstance(valor, bool):
-        return False
-    if isinstance(valor, (int, float)):
-        return True
-    if isinstance(valor, dict):
-        return any(_tem_numero(v) for v in valor.values())
-    if isinstance(valor, list):
-        return any(_tem_numero(v) for v in valor)
-    return False
+from conftest import PLANILHA_REAL, tem_numero as _tem_numero
 
 
 # --- Critérios do PRD (Etapa 3) ------------------------------------------------------------

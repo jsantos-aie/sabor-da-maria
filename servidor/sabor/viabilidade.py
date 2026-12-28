@@ -1,33 +1,39 @@
-"""Regras da Etapa 3: registrar respostas, persistir pesos de unidade e avaliar receitas.
+"""Regras de viabilidade: registrar respostas, persistir pesos de unidade e avaliar receitas.
 
 Regras do PRD que moram aqui:
-  R2: item sem peso conhecido não tem custo por grama (o peso dito por ela agora fica no SQLite).
+  R2: item sem peso conhecido não tem custo por grama (o peso dito por ela fica no SQLite).
   R3: um prato só é viável com todas as exigências da receita respondidas.
   R4: "ninguém perguntou" é diferente de "não tem"; os dois impedem o aceite.
 
-`analisar_receita` devolve dataclasses com `Decimal` exatos (reusado pelo aceite na Etapa 4).
+`analisar_receita` devolve dataclasses com `Decimal` exatos (reusado pelo aceite no `cardapio.py`).
 As funções públicas de resposta devolvem apenas texto pronto — zero números crus (int/float).
 """
 
+import sqlite3
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from sabor.despensa import ErroPlanilha, Item, Situacao, carregar
-from sabor.dinheiro import numero
-from sabor.estado import Categoria, Estado, EstoqueExtra, PesoUnidade, Resposta, StatusResposta, normalizar_chave
-from sabor.medidas import ConversaoCaseira, ErroMedida, converter_medida_caseira, eh_a_gosto
-from sabor.unidades import (
-    GRAMA,
-    MILILITRO,
-    UNIDADE,
-    ErroUnidade,
-    Medida,
-    interpretar_unidade,
-    para_decimal,
+from sabor.despensa import Despensa, ErroPlanilha, Item, Situacao, carregar
+from sabor.estado import (
+    Categoria,
+    Estado,
+    EstoqueExtra,
+    PesoUnidade,
+    Resposta,
+    StatusResposta,
+    normalizar_chave,
 )
+from sabor.formatacao import (
+    erro_na_planilha,
+    erro_no_pedido,
+    formatar_quantidade,
+    origem_porcoes,
+)
+from sabor.medidas import ConversaoCaseira, ErroMedida, eh_a_gosto, resolver_unidade_ou_medida
+from sabor.unidades import GRAMA, MILILITRO, UNIDADE, ErroUnidade, interpretar_unidade, para_decimal
 
 
 class ErroPedido(ValueError):
@@ -99,14 +105,6 @@ def _validar_url_receita(url_receita: str | None) -> str | None:
     return limpa
 
 
-def _erro_no_pedido(motivo: str) -> dict[str, Any]:
-    return {"situacao": "erro_no_pedido", "motivo": motivo}
-
-
-def _quantidade(valor: Decimal, base: str) -> str:
-    return f"{numero(valor)} {base}"
-
-
 def _inteiro_positivo(valor: object, nome_campo: str) -> Decimal:
     dec = para_decimal(valor)
     if dec <= 0 or dec != dec.to_integral_value():
@@ -114,153 +112,7 @@ def _inteiro_positivo(valor: object, nome_campo: str) -> Decimal:
     return dec
 
 
-def registrar_resposta_cozinha(
-    banco: str | Path,
-    categoria: str,
-    item: str,
-    status: str,
-    frase_original: str,
-) -> dict[str, Any]:
-    """Grava no SQLite o que a Dona Maria disse sobre equipamento, técnica ou operação."""
-    try:
-        resposta = Estado(banco).registrar_resposta(categoria, item, status, frase_original)
-    except ValueError as erro:
-        return _erro_no_pedido(str(erro))
-
-    return {
-        "situacao": "registrado",
-        "item": resposta.rotulo,
-        "categoria": resposta.categoria.value,
-        "status": resposta.status.value,
-        "frase_original": resposta.frase_original,
-    }
-
-
-def registrar_peso_de_unidade(
-    planilha: str | Path,
-    banco: str | Path,
-    ingrediente: str,
-    peso: object,
-    unidade: str,
-    frase_original: str,
-) -> dict[str, Any]:
-    """Converte peso + unidade em gramas e salva no SQLite para um item da despensa."""
-    ingrediente = (ingrediente or "").strip()
-    unidade = (unidade or "").strip()
-    frase = (frase_original or "").strip()
-    if not ingrediente:
-        return _erro_no_pedido("Informe o nome do ingrediente.")
-    if not unidade:
-        return _erro_no_pedido("Informe a unidade do peso: g ou kg.")
-    if not frase:
-        return _erro_no_pedido("Informe a frase original em que ela disse o peso.")
-
-    try:
-        peso_dec = para_decimal(peso)
-    except ValueError:
-        return _erro_no_pedido(f"O peso precisa ser um número, e veio {peso!r}.")
-    if peso_dec <= 0:
-        return _erro_no_pedido("O peso da unidade precisa ser maior que zero.")
-
-    try:
-        medida = interpretar_unidade(unidade, "no peso da unidade")
-    except ErroUnidade as erro:
-        return _erro_no_pedido(str(erro))
-    if medida.base != GRAMA:
-        return _erro_no_pedido(
-            f"O peso da unidade precisa estar em peso (g ou kg), e veio {unidade!r}."
-        )
-
-    try:
-        despensa = carregar(planilha)
-    except (ErroPlanilha, ErroUnidade) as erro:
-        return {"situacao": "erro_na_planilha", "motivo": str(erro)}
-    except OSError as erro:
-        return {"situacao": "erro_na_planilha", "motivo": f"Não consegui abrir a planilha: {erro}"}
-
-    achados = despensa.procurar(ingrediente)
-    if not achados:
-        return {
-            "situacao": Situacao.NAO_ENCONTRADO.value,
-            "motivo": f"Não há {ingrediente!r} na despensa.",
-        }
-    if len(achados) > 1:
-        nomes = [item.nome for item in achados]
-        return {
-            "situacao": Situacao.AMBIGUO.value,
-            "motivo": f"{ingrediente!r} pode ser mais de um item da despensa.",
-            "candidatos": nomes,
-            "falta_perguntar": f"qual destes ela quer dizer: {', '.join(nomes)}",
-        }
-
-    item = achados[0]
-    if item.base == MILILITRO:
-        return _erro_no_pedido(
-            f"{item.nome} foi comprado por volume ({item.unidade_original!r}), "
-            "então peso por unidade não se aplica."
-        )
-
-    peso_g = peso_dec * medida.fator
-    salvo = Estado(banco).registrar_peso_unidade(item.nome, peso_g, frase)
-    return {
-        "situacao": "registrado",
-        "ingrediente": salvo.ingrediente,
-        "peso_da_unidade": _quantidade(salvo.peso_g, GRAMA),
-        "frase_original": salvo.frase_original,
-    }
-
-
-def _origem_porcoes(porcoes_receita: Decimal, porcoes_delivery: Decimal | None) -> tuple[str, str]:
-    if porcoes_delivery is None:
-        texto = numero(porcoes_receita, casas=0)
-        return texto, f"Rendimento informado pela receita ({texto} porções)."
-    texto_del = numero(porcoes_delivery, casas=0)
-    texto_rec = numero(porcoes_receita, casas=0)
-    return (
-        texto_del,
-        f"Ajustado por ela para o delivery ({texto_del} porções; a receita original rende {texto_rec}).",
-    )
-
-
-def analisar_receita(
-    planilha: str | Path,
-    banco: str | Path,
-    nome_prato: str,
-    porcoes_receita: object,
-    ingredientes: list[dict[str, Any]],
-    exigencias: list[str],
-    porcoes_delivery: object = None,
-    ressalvas_confirmadas: list[str] | None = None,
-    reservas_por_item: dict[str, Decimal] | None = None,
-    extras_disponiveis: dict[tuple[str, str], EstoqueExtra] | None = None,
-    url_receita: str | None = None,
-) -> AnaliseReceita:
-    """Analisa uma receita em domínio puro, devolvendo `Decimal` exatos e status estruturado.
-
-    Por padrão lê as reservas ativas e o estoque extra (sobras de pacotes comprados) do SQLite.
-    """
-    prato = (nome_prato or "").strip()
-    if not prato:
-        raise ErroPedido("Informe o nome do prato.")
-
-    url_validada = _validar_url_receita(url_receita)
-
-    try:
-        rec_porcoes = _inteiro_positivo(porcoes_receita, "porcoes_receita")
-    except ValueError as erro:
-        raise ErroPedido(str(erro)) from None
-
-    if porcoes_delivery in (None, "", 0):
-        del_porcoes = None
-    else:
-        try:
-            del_porcoes = _inteiro_positivo(porcoes_delivery, "porcoes_delivery")
-        except ValueError as erro:
-            raise ErroPedido(str(erro)) from None
-
-    if not ingredientes:
-        raise ErroPedido("Informe a lista de ingredientes da receita.")
-
+def _limpar_exigencias(exigencias: list[str]) -> list[tuple[str, str]]:
     exigencias_limpas: list[tuple[str, str]] = []
     vistas: set[str] = set()
     for exig in exigencias or []:
@@ -271,24 +123,25 @@ def analisar_receita(
         if chave not in vistas:
             vistas.add(chave)
             exigencias_limpas.append((chave, rotulo))
-
     if not exigencias_limpas:
         raise ErroPedido(
             "Informe a lista de exigências da receita (equipamentos, técnicas e condições de operação). "
             "Sem conferir as exigências, o prato não pode ser avaliado."
         )
+    return exigencias_limpas
 
-    despensa = carregar(planilha)
-    estado = Estado(banco)
-    reservas = estado.reservas_ativas_despensa() if reservas_por_item is None else reservas_por_item
-    extras = estado.estoque_extra_disponivel() if extras_disponiveis is None else extras_disponiveis
+
+def _avaliar_exigencias(
+    estado: Estado,
+    con: sqlite3.Connection | None,
+    exigencias_limpas: list[tuple[str, str]],
+    ressalvas_confirmadas: list[str] | None,
+) -> tuple[list[Resposta], list[str], list[Resposta], list[Resposta], list[Resposta]]:
     confirmadas_set = {
         normalizar_chave(str(item))
         for item in (ressalvas_confirmadas or [])
         if str(item).strip()
     }
-
-    # --- 1. Conferência das exigências (R3, R4 e ressalvas) ---
     impedimentos: list[Resposta] = []
     nao_perguntadas: list[str] = []
     ressalvas_pendentes: list[Resposta] = []
@@ -296,7 +149,7 @@ def analisar_receita(
     exigencias_atendidas: list[Resposta] = []
 
     for chave, rotulo in exigencias_limpas:
-        resposta = estado.buscar_resposta(rotulo)
+        resposta = estado.buscar_resposta(rotulo, con)
         if resposta is None:
             nao_perguntadas.append(rotulo)
         elif resposta.status is StatusResposta.NAO:
@@ -308,8 +161,23 @@ def analisar_receita(
                 ressalvas_pendentes.append(resposta)
         else:
             exigencias_atendidas.append(resposta)
+    return impedimentos, nao_perguntadas, ressalvas_pendentes, ressalvas_ok, exigencias_atendidas
 
-    # --- 2. Conferência dos ingredientes e estoque ---
+
+def _agrupar_ingredientes(
+    despensa: Despensa,
+    estado: Estado,
+    con: sqlite3.Connection | None,
+    ingredientes: list[dict[str, Any]],
+    reservas: dict[str, Decimal],
+    extras: dict[tuple[str, str], EstoqueExtra],
+) -> tuple[
+    dict[tuple[str, str], dict[str, Any]],
+    list[dict[str, Any]],
+    dict[str, dict[str, Any]],
+    dict[str, PesoUnidade],
+    list[ConversaoCaseira],
+]:
     ausentes_agrupados: dict[tuple[str, str], dict[str, Any]] = {}
     pendencias_ingredientes: list[dict[str, Any]] = []
     agrupados: dict[str, dict[str, Any]] = {}
@@ -335,40 +203,38 @@ def analisar_receita(
                 raise ErroPedido(f"A quantidade de {nome_pedido!r} precisa ser maior que zero.")
 
         achados = despensa.procurar(nome_pedido)
+        if len(achados) == 1:
+            nome_alvo, base_alvo = achados[0].nome, achados[0].base
+        else:
+            nome_alvo = nome_pedido
+            chave_pedido = normalizar_chave(nome_pedido)
+            extras_mesmo_nome = [e for (c, _), e in extras.items() if c == chave_pedido]
+            base_alvo = extras_mesmo_nome[0].base if len(extras_mesmo_nome) == 1 else None
+
         try:
-            medida = interpretar_unidade(un_bruta, f"em {nome_pedido!r}")
-        except ErroUnidade:
-            if len(achados) == 1:
-                nome_alvo = achados[0].nome
-                base_alvo: str | None = achados[0].base
-            else:
-                nome_alvo = nome_pedido
-                chave_pedido = normalizar_chave(nome_pedido)
-                extras_mesmo_nome = [e for (c, _), e in extras.items() if c == chave_pedido]
-                base_alvo = extras_mesmo_nome[0].base if len(extras_mesmo_nome) == 1 else None
-            try:
-                conv = converter_medida_caseira(
-                    un_bruta, qtd_dec, ingrediente=nome_alvo, base_alvo=base_alvo
-                )
-            except ErroMedida as erro:
-                raise ErroPedido(str(erro)) from None
-            qtd_dec = conv.quantidade
-            un_bruta = conv.base
-            medida = Medida(Decimal(1), conv.base)
-            conversoes_caseiras.append(conv)
+            resolvida = resolver_unidade_ou_medida(
+                un_bruta,
+                qtd_dec,
+                ingrediente=nome_alvo,
+                base_alvo=base_alvo,
+                onde=f"em {nome_pedido!r}",
+            )
+        except ErroMedida as erro:
+            raise ErroPedido(str(erro)) from None
+        if resolvida.conversao is not None:
+            conversoes_caseiras.append(resolvida.conversao)
 
         if not achados:
-            chave_ausente = (normalizar_chave(nome_pedido), medida.base)
-            qtd_base = qtd_dec * medida.fator
+            chave_ausente = (normalizar_chave(nome_pedido), resolvida.base)
             atual = ausentes_agrupados.get(chave_ausente)
             if atual is None:
                 ausentes_agrupados[chave_ausente] = {
                     "ingrediente": nome_pedido,
-                    "base": medida.base,
-                    "quantidade": qtd_base,
+                    "base": resolvida.base,
+                    "quantidade": resolvida.quantidade_base,
                 }
             else:
-                atual["quantidade"] += qtd_base
+                atual["quantidade"] += resolvida.quantidade_base
             continue
 
         if len(achados) > 1:
@@ -384,9 +250,11 @@ def analisar_receita(
             continue
 
         item = achados[0]
-        peso_salvo = estado.buscar_peso_unidade(item.nome)
+        peso_salvo = estado.buscar_peso_unidade(item.nome, con)
         peso_decimal = peso_salvo.peso_g if peso_salvo is not None else None
-        custo = despensa.custo(item.nome, qtd_dec, un_bruta, peso_decimal)
+        custo = despensa.custo(
+            item.nome, resolvida.quantidade_entrada, resolvida.unidade_entrada, peso_decimal
+        )
         if custo.situacao is not Situacao.CALCULADO:
             pendencia: dict[str, Any] = {
                 "ingrediente": item.nome,
@@ -420,7 +288,6 @@ def analisar_receita(
         elif grupo["base"] == base_comp:
             grupo["necessario"] += custo.quantidade_na_base
         else:
-            # Mistura de 'un' e 'g' para o mesmo item: converte tudo para 'g' pelo peso salvo.
             assert peso_salvo is not None
             if grupo["base"] == UNIDADE and base_comp == GRAMA:
                 grupo["base"] = GRAMA
@@ -430,6 +297,15 @@ def analisar_receita(
                 grupo["necessario"] += custo.quantidade_na_base * peso_salvo.peso_g
             pesos_usados[item.nome] = peso_salvo
 
+    return ausentes_agrupados, pendencias_ingredientes, agrupados, pesos_usados, conversoes_caseiras
+
+
+def _alocar_estoques(
+    ausentes_agrupados: dict[tuple[str, str], dict[str, Any]],
+    agrupados: dict[str, dict[str, Any]],
+    pesos_usados: dict[str, PesoUnidade],
+    extras: dict[tuple[str, str], EstoqueExtra],
+) -> tuple[list[ItemNaDespensa], list[ItemNoExtra], list[ItemFaltante]]:
     na_despensa: list[ItemNaDespensa] = []
     no_extra: list[ItemNoExtra] = []
     falta_comprar: list[ItemFaltante] = []
@@ -457,14 +333,7 @@ def analisar_receita(
                 if usar_extra > 0
                 else "Não está na despensa."
             )
-            falta_comprar.append(
-                ItemFaltante(
-                    ingrediente=dados["ingrediente"],
-                    base=base_aus,
-                    quantidade=restante,
-                    motivo=motivo,
-                )
-            )
+            falta_comprar.append(ItemFaltante(dados["ingrediente"], base_aus, restante, motivo))
 
     for nome_item, grupo in agrupados.items():
         item = grupo["item"]
@@ -516,28 +385,177 @@ def analisar_receita(
                 if (usar_despensa > 0 or usar_extra > 0)
                 else "Estoque disponível zerado na despensa."
             )
-            falta_comprar.append(
-                ItemFaltante(
-                    ingrediente=nome_item,
-                    base=base_comp,
-                    quantidade=restante,
-                    motivo=motivo,
-                    item_despensa=item,
-                )
-            )
+            falta_comprar.append(ItemFaltante(nome_item, base_comp, restante, motivo, item_despensa=item))
 
-    # --- 3. Precedência da decisão ---
+    return na_despensa, no_extra, falta_comprar
+
+
+def _decidir_situacao(
+    impedimentos: list[Resposta],
+    nao_perguntadas: list[str],
+    pendencias_ingredientes: list[dict[str, Any]],
+    ressalvas_pendentes: list[Resposta],
+) -> str:
     if impedimentos:
-        situacao = "inviavel"
-    elif nao_perguntadas or pendencias_ingredientes:
-        situacao = "falta_informacao"
-    elif ressalvas_pendentes:
-        situacao = "precisa_confirmar_ressalva"
-    else:
-        situacao = "viavel"
+        return "inviavel"
+    if nao_perguntadas or pendencias_ingredientes:
+        return "falta_informacao"
+    if ressalvas_pendentes:
+        return "precisa_confirmar_ressalva"
+    return "viavel"
 
+
+def registrar_resposta_cozinha(
+    banco: str | Path,
+    categoria: str,
+    item: str,
+    status: str,
+    frase_original: str,
+) -> dict[str, Any]:
+    """Grava no SQLite o que a Dona Maria disse sobre equipamento, técnica, operação ou preferência."""
+    try:
+        resposta = Estado(banco).registrar_resposta(categoria, item, status, frase_original)
+    except ValueError as erro:
+        return erro_no_pedido(str(erro))
+    return {
+        "situacao": "registrado",
+        "item": resposta.rotulo,
+        "categoria": resposta.categoria.value,
+        "status": resposta.status.value,
+        "frase_original": resposta.frase_original,
+    }
+
+
+def registrar_peso_de_unidade(
+    planilha: str | Path,
+    banco: str | Path,
+    ingrediente: str,
+    peso: object,
+    unidade: str,
+    frase_original: str,
+) -> dict[str, Any]:
+    """Converte peso + unidade em gramas e salva no SQLite para um item da despensa."""
+    ingrediente = (ingrediente or "").strip()
+    unidade = (unidade or "").strip()
+    frase = (frase_original or "").strip()
+    if not ingrediente:
+        return erro_no_pedido("Informe o nome do ingrediente.")
+    if not unidade:
+        return erro_no_pedido("Informe a unidade do peso: g ou kg.")
+    if not frase:
+        return erro_no_pedido("Informe a frase original em que ela disse o peso.")
+
+    try:
+        peso_dec = para_decimal(peso)
+    except ValueError:
+        return erro_no_pedido(f"O peso precisa ser um número, e veio {peso!r}.")
+    if peso_dec <= 0:
+        return erro_no_pedido("O peso da unidade precisa ser maior que zero.")
+
+    try:
+        medida = interpretar_unidade(unidade, "no peso da unidade")
+    except ErroUnidade as erro:
+        return erro_no_pedido(str(erro))
+    if medida.base != GRAMA:
+        return erro_no_pedido(
+            f"O peso da unidade precisa estar em peso (g ou kg), e veio {unidade!r}."
+        )
+
+    try:
+        despensa = carregar(planilha)
+    except (ErroPlanilha, ErroUnidade) as erro:
+        return erro_na_planilha(str(erro))
+    except OSError as erro:
+        return erro_na_planilha(f"Não consegui abrir a planilha: {erro}")
+
+    achados = despensa.procurar(ingrediente)
+    if not achados:
+        return {"situacao": Situacao.NAO_ENCONTRADO.value, "motivo": f"Não há {ingrediente!r} na despensa."}
+    if len(achados) > 1:
+        nomes = [item.nome for item in achados]
+        return {
+            "situacao": Situacao.AMBIGUO.value,
+            "motivo": f"{ingrediente!r} pode ser mais de um item da despensa.",
+            "candidatos": nomes,
+            "falta_perguntar": f"qual destes ela quer dizer: {', '.join(nomes)}",
+        }
+
+    item = achados[0]
+    if item.base == MILILITRO:
+        return erro_no_pedido(
+            f"{item.nome} foi comprado por volume ({item.unidade_original!r}), "
+            "então peso por unidade não se aplica."
+        )
+
+    peso_g = peso_dec * medida.fator
+    salvo = Estado(banco).registrar_peso_unidade(item.nome, peso_g, frase)
+    return {
+        "situacao": "registrado",
+        "ingrediente": salvo.ingrediente,
+        "peso_da_unidade": formatar_quantidade(salvo.peso_g, GRAMA),
+        "frase_original": salvo.frase_original,
+    }
+
+
+def analisar_receita(
+    planilha: str | Path,
+    banco: str | Path,
+    nome_prato: str,
+    porcoes_receita: object,
+    ingredientes: list[dict[str, Any]],
+    exigencias: list[str],
+    porcoes_delivery: object = None,
+    ressalvas_confirmadas: list[str] | None = None,
+    reservas_por_item: dict[str, Decimal] | None = None,
+    extras_disponiveis: dict[tuple[str, str], EstoqueExtra] | None = None,
+    url_receita: str | None = None,
+    *,
+    despensa: Despensa | None = None,
+    estado: Estado | None = None,
+    con: sqlite3.Connection | None = None,
+) -> AnaliseReceita:
+    """Analisa uma receita em domínio puro, devolvendo `Decimal` exatos e status estruturado.
+
+    Quando `despensa`, `estado` e `con` são injetados (ex.: dentro de `aceitar_prato`),
+    reutiliza a mesma leitura da planilha e a mesma conexão transacional SQLite.
+    """
+    prato = (nome_prato or "").strip()
+    if not prato:
+        raise ErroPedido("Informe o nome do prato.")
+    url_validada = _validar_url_receita(url_receita)
+
+    try:
+        rec_porcoes = _inteiro_positivo(porcoes_receita, "porcoes_receita")
+    except ValueError as erro:
+        raise ErroPedido(str(erro)) from None
+
+    if porcoes_delivery in (None, "", 0):
+        del_porcoes = None
+    else:
+        try:
+            del_porcoes = _inteiro_positivo(porcoes_delivery, "porcoes_delivery")
+        except ValueError as erro:
+            raise ErroPedido(str(erro)) from None
+
+    if not ingredientes:
+        raise ErroPedido("Informe a lista de ingredientes da receita.")
+
+    exigencias_limpas = _limpar_exigencias(exigencias)
+    despensa_obj = carregar(planilha) if despensa is None else despensa
+    estado_obj = Estado(banco) if estado is None else estado
+    reservas = estado_obj.reservas_ativas_despensa(con) if reservas_por_item is None else reservas_por_item
+    extras = estado_obj.estoque_extra_disponivel(con) if extras_disponiveis is None else extras_disponiveis
+
+    impedimentos, nao_perguntadas, ressalvas_pendentes, ressalvas_ok, exigencias_atendidas = (
+        _avaliar_exigencias(estado_obj, con, exigencias_limpas, ressalvas_confirmadas)
+    )
+    ausentes, pendencias_ing, agrupados, pesos_usados, conversoes = _agrupar_ingredientes(
+        despensa_obj, estado_obj, con, ingredientes, reservas, extras
+    )
+    na_despensa, no_extra, falta_comprar = _alocar_estoques(ausentes, agrupados, pesos_usados, extras)
+    situacao = _decidir_situacao(impedimentos, nao_perguntadas, pendencias_ing, ressalvas_pendentes)
     cozinha_conhecida = tuple(
-        r for r in estado.listar_respostas() if r.categoria is not Categoria.PREFERENCIA
+        r for r in estado_obj.listar_respostas(con) if r.categoria is not Categoria.PREFERENCIA
     )
 
     return AnaliseReceita(
@@ -551,28 +569,29 @@ def analisar_receita(
         ressalvas_pendentes=tuple(ressalvas_pendentes),
         ressalvas_confirmadas=tuple(ressalvas_ok),
         exigencias_atendidas=tuple(exigencias_atendidas),
-        pendencias_ingredientes=tuple(pendencias_ingredientes),
+        pendencias_ingredientes=tuple(pendencias_ing),
         na_despensa=tuple(na_despensa),
         no_extra=tuple(no_extra),
         falta_comprar=tuple(falta_comprar),
         pesos_usados=tuple(pesos_usados.values()),
         url_receita=url_validada,
-        conversoes_caseiras=tuple(conversoes_caseiras),
+        conversoes_caseiras=tuple(conversoes),
         cozinha_conhecida=cozinha_conhecida,
     )
 
 
-def _formatar_analise(analise: AnaliseReceita) -> dict[str, Any]:
+def formatar_analise(analise: AnaliseReceita) -> dict[str, Any]:
+    """Formata uma `AnaliseReceita` como dicionário de texto pronto (sem números crus)."""
     tem_na_despensa: list[dict[str, str]] = []
     for entry in analise.na_despensa:
         info = {
             "ingrediente": entry.ingrediente,
-            "precisa": _quantidade(entry.precisa, entry.base_comparacao),
-            "em_estoque": _quantidade(entry.em_estoque, entry.base_comparacao),
+            "precisa": formatar_quantidade(entry.precisa, entry.base_comparacao),
+            "em_estoque": formatar_quantidade(entry.em_estoque, entry.base_comparacao),
         }
         if entry.peso_salvo is not None:
             info["peso_informado"] = (
-                f"{_quantidade(entry.peso_salvo.peso_g, GRAMA)} por unidade "
+                f"{formatar_quantidade(entry.peso_salvo.peso_g, GRAMA)} por unidade "
                 f"({entry.peso_salvo.frase_original})."
             )
         tem_na_despensa.append(info)
@@ -580,25 +599,25 @@ def _formatar_analise(analise: AnaliseReceita) -> dict[str, Any]:
         tem_na_despensa.append(
             {
                 "ingrediente": extra.ingrediente,
-                "precisa": _quantidade(extra.precisa, extra.base),
-                "em_estoque": f"{_quantidade(extra.em_estoque, extra.base)} (sobra de compra anterior)",
+                "precisa": formatar_quantidade(extra.precisa, extra.base),
+                "em_estoque": f"{formatar_quantidade(extra.em_estoque, extra.base)} (sobra de compra anterior)",
             }
         )
 
     falta_comprar = [
         {
             "ingrediente": item.ingrediente,
-            "quantidade": _quantidade(item.quantidade, item.base),
+            "quantidade": formatar_quantidade(item.quantidade, item.base),
             "motivo": item.motivo,
         }
         for item in analise.falta_comprar
     ]
 
-    porcoes_txt, origem_porcoes = _origem_porcoes(analise.porcoes_receita, analise.porcoes_delivery)
+    porcoes_txt, origem_txt = origem_porcoes(analise.porcoes_receita, analise.porcoes_delivery)
     comum: dict[str, Any] = {
         "prato": analise.prato,
         "porcoes": porcoes_txt,
-        "origem_porcoes": origem_porcoes,
+        "origem_porcoes": origem_txt,
         "tem_na_despensa": tem_na_despensa,
         "falta_comprar": falta_comprar,
     }
@@ -609,11 +628,7 @@ def _formatar_analise(analise: AnaliseReceita) -> dict[str, Any]:
 
     if analise.situacao == "inviavel":
         impedimentos = [
-            {
-                "item": r.rotulo,
-                "categoria": r.categoria.value,
-                "frase_original": r.frase_original,
-            }
+            {"item": r.rotulo, "categoria": r.categoria.value, "frase_original": r.frase_original}
             for r in analise.impedimentos
         ]
         descricoes = [f"{r.rotulo} (ela disse: {r.frase_original})" for r in analise.impedimentos]
@@ -637,11 +652,7 @@ def _formatar_analise(analise: AnaliseReceita) -> dict[str, Any]:
         }
         if analise.nao_perguntadas and analise.cozinha_conhecida:
             resposta_pendente["cozinha_ja_registrada"] = [
-                {
-                    "item": r.rotulo,
-                    "categoria": r.categoria.value,
-                    "status": r.status.value,
-                }
+                {"item": r.rotulo, "categoria": r.categoria.value, "status": r.status.value}
                 for r in analise.cozinha_conhecida
             ]
         if analise.pendencias_ingredientes:
@@ -650,11 +661,7 @@ def _formatar_analise(analise: AnaliseReceita) -> dict[str, Any]:
 
     if analise.situacao == "precisa_confirmar_ressalva":
         ressalvas = [
-            {
-                "item": r.rotulo,
-                "categoria": r.categoria.value,
-                "frase_original": r.frase_original,
-            }
+            {"item": r.rotulo, "categoria": r.categoria.value, "frase_original": r.frase_original}
             for r in analise.ressalvas_pendentes
         ]
         perguntas_ressalva = [
@@ -678,15 +685,12 @@ def _formatar_analise(analise: AnaliseReceita) -> dict[str, Any]:
         )
     for peso_s in analise.pesos_usados:
         avisos.append(
-            f"Para {peso_s.ingrediente}, foi usado o peso de {_quantidade(peso_s.peso_g, GRAMA)} por unidade "
+            f"Para {peso_s.ingrediente}, foi usado o peso de "
+            f"{formatar_quantidade(peso_s.peso_g, GRAMA)} por unidade "
             f"informado por ela ({peso_s.frase_original}). Esse peso não está na planilha."
         )
 
-    resultado: dict[str, Any] = {
-        "situacao": "viavel",
-        "exigencias_atendidas": atendidas,
-        **comum,
-    }
+    resultado: dict[str, Any] = {"situacao": "viavel", "exigencias_atendidas": atendidas, **comum}
     if avisos:
         resultado["avisos"] = avisos
     return resultado
@@ -717,10 +721,10 @@ def avaliar_receita(
             url_receita=url_receita,
         )
     except ErroPedido as erro:
-        return _erro_no_pedido(str(erro))
+        return erro_no_pedido(str(erro))
     except (ErroPlanilha, ErroUnidade) as erro:
-        return {"situacao": "erro_na_planilha", "motivo": str(erro)}
+        return erro_na_planilha(str(erro))
     except OSError as erro:
-        return {"situacao": "erro_na_planilha", "motivo": f"Não consegui abrir a planilha: {erro}"}
+        return erro_na_planilha(f"Não consegui abrir a planilha: {erro}")
 
-    return _formatar_analise(analise)
+    return formatar_analise(analise)

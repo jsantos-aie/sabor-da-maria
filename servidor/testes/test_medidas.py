@@ -150,3 +150,24 @@ def test_unidade_desconhecida_e_quantidade_invalida():
 
     with pytest.raises(ErroMedida):
         converter_medida_caseira("a gosto", Decimal("-1"), ingrediente="sal")
+
+
+def test_resolver_unidade_ou_medida_unifica_padrao_e_caseira():
+    from sabor.medidas import resolver_unidade_ou_medida
+
+    padrao = resolver_unidade_ou_medida("kg", Decimal("0.5"), ingrediente="Peito de frango")
+    assert (padrao.quantidade_base, padrao.base) == (Decimal("500"), "g")
+    assert (padrao.quantidade_entrada, padrao.unidade_entrada) == (Decimal("0.5"), "kg")
+    assert padrao.conversao is None
+
+    caseira = resolver_unidade_ou_medida("xícara", Decimal("1"), ingrediente="Farinha de trigo", base_alvo="g")
+    assert (caseira.quantidade_base, caseira.base) == (Decimal("120"), "g")
+    assert (caseira.quantidade_entrada, caseira.unidade_entrada) == (Decimal("120"), "g")
+    assert caseira.conversao is not None
+
+    a_gosto = resolver_unidade_ou_medida("a gosto", Decimal("0"), ingrediente="Sal", base_alvo="g")
+    assert (a_gosto.quantidade_base, a_gosto.base) == (Decimal("3"), "g")
+    assert a_gosto.conversao is not None
+
+    with pytest.raises(ErroMedida):
+        resolver_unidade_ou_medida("medida inexistente", Decimal("1"), ingrediente="Sal")

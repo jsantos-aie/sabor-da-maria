@@ -8,7 +8,6 @@ Nada aqui devolve zero para dizer "não sei". Cada situação tem nome próprio.
 """
 
 import re
-import unicodedata
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
@@ -17,6 +16,7 @@ from pathlib import Path
 from openpyxl import load_workbook
 
 from sabor.dinheiro import centavos
+from sabor.formatacao import remover_acentos
 from sabor.unidades import GRAMA, MILILITRO, UNIDADE, ErroUnidade, interpretar_unidade, para_decimal
 
 ABA_ESTOQUE = "Despensa"
@@ -75,10 +75,7 @@ class Custo:
 
 
 def _palavras(texto: str) -> tuple[str, ...]:
-    sem_acento = "".join(
-        letra for letra in unicodedata.normalize("NFKD", str(texto)) if not unicodedata.combining(letra)
-    )
-    todas = re.findall(r"[a-z0-9]+", sem_acento.lower())
+    todas = re.findall(r"[a-z0-9]+", remover_acentos(texto).lower())
     return tuple(palavra for palavra in todas if palavra not in _PALAVRAS_VAZIAS)
 
 

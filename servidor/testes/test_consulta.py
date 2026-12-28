@@ -229,16 +229,7 @@ def test_consultar_custo_avisa_quando_passa_do_estoque_disponivel_apos_reserva(t
 
 
 def test_consultar_converte_medidas_caseiras_e_a_gosto():
-    def tem_numero(valor):
-        if isinstance(valor, bool):
-            return False
-        if isinstance(valor, (int, float)):
-            return True
-        if isinstance(valor, dict):
-            return any(tem_numero(v) for v in valor.values())
-        if isinstance(valor, list):
-            return any(tem_numero(v) for v in valor)
-        return False
+    from conftest import tem_numero
 
     farinha = consultar(PLANILHA_REAL, "farinha de trigo", 2, "xícara")
     assert farinha["situacao"] == "calculado"

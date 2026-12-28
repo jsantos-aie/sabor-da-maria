@@ -61,7 +61,7 @@ def _montar_cenario(nome: str, cmv_exato: Decimal, margem_alvo: Decimal) -> Cena
 
 
 def calcular_cmv_e_precos(custo_total_exato: Decimal, porcoes: Decimal) -> Precificacao:
-    """R5, R9 e R10: CMV por porção, preço mínimo (sem lucro) e 3 cenários (20%, 30%, 40%)."""
+    """R5, R9 e R10: CMV por porção, preço mínimo (sem lucro) e cenários de margem configurados."""
     custo = _exigir_decimal_positivo(custo_total_exato, "custo_total_exato")
     qtd_porcoes = _exigir_decimal_positivo(porcoes, "porcoes")
     cmv_exato = custo / qtd_porcoes

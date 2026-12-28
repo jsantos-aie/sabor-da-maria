@@ -9,10 +9,10 @@ explicando a regra/estimativa aplicada, para transparência com a Dona Maria.
 from dataclasses import dataclass
 from decimal import Decimal
 import re
-import unicodedata
 
 from sabor.dinheiro import numero
-from sabor.unidades import GRAMA, MILILITRO, UNIDADE
+from sabor.formatacao import remover_acentos
+from sabor.unidades import GRAMA, MILILITRO, UNIDADE, ErroUnidade, interpretar_unidade
 
 
 class ErroMedida(ValueError):
@@ -30,14 +30,20 @@ class ConversaoCaseira:
     observacao: str
 
 
+@dataclass(frozen=True)
+class QuantidadeResolvida:
+    """Resultado unificado de resolver uma unidade padrão ou medida caseira."""
+
+    quantidade_base: Decimal
+    base: str
+    quantidade_entrada: Decimal
+    unidade_entrada: str
+    conversao: ConversaoCaseira | None = None
+
+
 # Normalização: remove acentos, troca pontuação/underline por espaço e colapsa espaços.
 def _normalizar(texto: str) -> str:
-    sem_acento = "".join(
-        letra
-        for letra in unicodedata.normalize("NFKD", str(texto).lower())
-        if not unicodedata.combining(letra)
-    )
-    limpo = re.sub(r"[_\-./]+", " ", sem_acento)
+    limpo = re.sub(r"[_\-./]+", " ", remover_acentos(texto).lower())
     return " ".join(limpo.split())
 
 
@@ -176,6 +182,114 @@ def _mensagem_erro(unidade: str) -> str:
     )
 
 
+def _converter_a_gosto(
+    unidade: str,
+    quantidade: Decimal,
+    nome_exibicao: str,
+    ing_norm: str,
+    base_alvo: str | None,
+) -> ConversaoCaseira:
+    if base_alvo == UNIDADE:
+        raise ErroMedida(
+            f"'a gosto' não se aplica a {nome_exibicao}, que é contado por unidade ({UNIDADE})."
+        )
+    if quantidade < 0:
+        raise ErroMedida(f"A quantidade de {nome_exibicao} não pode ser negativa.")
+    multiplicador = Decimal("1") if quantidade == 0 else quantidade
+    if base_alvo == MILILITRO or (base_alvo != GRAMA and _eh_liquido(ing_norm)):
+        base, porcao = MILILITRO, Decimal("5")
+    elif "sal" in ing_norm.split():
+        base, porcao = GRAMA, Decimal("3")
+    else:
+        base, porcao = GRAMA, Decimal("2")
+    total = porcao * multiplicador
+    obs = f"{nome_exibicao} 'a gosto' estimado por padrão em {numero(total)} {base}."
+    return ConversaoCaseira(total, base, unidade, "a gosto", obs)
+
+
+def _converter_volume(
+    unidade: str,
+    un_norm: str,
+    quantidade: Decimal,
+    nome_exibicao: str,
+    ing_norm: str,
+    base_alvo: str | None,
+) -> ConversaoCaseira:
+    canonica, ml_por_medida = _VOLUME_ML[un_norm]
+    if base_alvo in (MILILITRO, GRAMA):
+        base = base_alvo
+    else:
+        base = MILILITRO if _eh_liquido(ing_norm) else GRAMA
+    fator = ml_por_medida if base == MILILITRO else ml_por_medida * _densidade_g_por_ml(ing_norm)
+    total = quantidade * fator
+    obs = (
+        f"{numero(quantidade)} {canonica}(s) de {nome_exibicao} convertidas por tabela padrão: "
+        f"{numero(total)} {base} ({numero(fator)} {base} por {canonica})."
+    )
+    return ConversaoCaseira(total, base, unidade, canonica, obs)
+
+
+def _converter_fio(
+    unidade: str,
+    quantidade: Decimal,
+    nome_exibicao: str,
+    base_alvo: str | None,
+) -> ConversaoCaseira:
+    base = GRAMA if base_alvo == GRAMA else MILILITRO
+    fator = Decimal("5")
+    total = quantidade * fator
+    obs = (
+        f"{numero(quantidade)} fio(s) de {nome_exibicao} estimados por padrão: "
+        f"{numero(total)} {base} ({numero(fator)} {base} por fio)."
+    )
+    return ConversaoCaseira(total, base, unidade, "fio", obs)
+
+
+def _converter_folha(
+    unidade: str,
+    quantidade: Decimal,
+    nome_exibicao: str,
+    ing_norm: str,
+    base_alvo: str | None,
+) -> ConversaoCaseira:
+    if base_alvo == MILILITRO:
+        raise ErroMedida(
+            f"A medida {unidade!r} (peso) não se aplica a {nome_exibicao}, medido em volume ({MILILITRO})."
+        )
+    if "couve" in ing_norm:
+        fator = Decimal("25")
+    elif "louro" in ing_norm:
+        fator = Decimal("1")
+    else:
+        fator = Decimal("10")
+    total = quantidade * fator
+    obs = (
+        f"{numero(quantidade)} folha(s) de {nome_exibicao} estimadas por padrão: "
+        f"{numero(total)} g ({numero(fator)} g por folha)."
+    )
+    return ConversaoCaseira(total, GRAMA, unidade, "folha", obs)
+
+
+def _converter_discreta(
+    unidade: str,
+    un_norm: str,
+    quantidade: Decimal,
+    nome_exibicao: str,
+    base_alvo: str | None,
+) -> ConversaoCaseira:
+    if base_alvo == MILILITRO:
+        raise ErroMedida(
+            f"A medida {unidade!r} (peso) não se aplica a {nome_exibicao}, medido em volume ({MILILITRO})."
+        )
+    canonica, fator = _DISCRETAS_G[un_norm]
+    total = quantidade * fator
+    obs = (
+        f"{numero(quantidade)} {canonica}(s) de {nome_exibicao} estimados por padrão: "
+        f"{numero(total)} g ({numero(fator)} g por {canonica})."
+    )
+    return ConversaoCaseira(total, GRAMA, unidade, canonica, obs)
+
+
 def converter_medida_caseira(
     unidade: str,
     quantidade: Decimal,
@@ -191,122 +305,42 @@ def converter_medida_caseira(
     nome_exibicao = " ".join(str(ingrediente).split()) or "ingrediente"
 
     if eh_a_gosto(unidade):
-        if base_alvo == UNIDADE:
-            raise ErroMedida(
-                f"'a gosto' não se aplica a {nome_exibicao}, que é contado por unidade ({UNIDADE})."
-            )
-        if quantidade < 0:
-            raise ErroMedida(f"A quantidade de {nome_exibicao} não pode ser negativa.")
-        multiplicador = Decimal("1") if quantidade == 0 else quantidade
-        if base_alvo == MILILITRO or (base_alvo != GRAMA and _eh_liquido(ing_norm)):
-            base = MILILITRO
-            porcao = Decimal("5")
-        elif "sal" in ing_norm.split():
-            base = GRAMA
-            porcao = Decimal("3")
-        else:
-            base = GRAMA
-            porcao = Decimal("2")
-        total = porcao * multiplicador
-        obs = f"{nome_exibicao} 'a gosto' estimado por padrão em {numero(total)} {base}."
-        return ConversaoCaseira(
-            quantidade=total,
-            base=base,
-            unidade_original=unidade,
-            medida_canonica="a gosto",
-            observacao=obs,
-        )
-
+        return _converter_a_gosto(unidade, quantidade, nome_exibicao, ing_norm, base_alvo)
     if quantidade <= 0:
         raise ErroMedida(f"A quantidade de {nome_exibicao} precisa ser maior que zero.")
-
-    # Medidas de volume (xícara, copo, colheres).
     if un_norm in _VOLUME_ML:
-        canonica, ml_por_medida = _VOLUME_ML[un_norm]
-        if base_alvo == MILILITRO:
-            base = MILILITRO
-        elif base_alvo == GRAMA:
-            base = GRAMA
-        else:
-            base = MILILITRO if _eh_liquido(ing_norm) else GRAMA
-
-        if base == MILILITRO:
-            fator = ml_por_medida
-        else:
-            fator = ml_por_medida * _densidade_g_por_ml(ing_norm)
-        total = quantidade * fator
-        obs = (
-            f"{numero(quantidade)} {canonica}(s) de {nome_exibicao} convertidas por tabela padrão: "
-            f"{numero(total)} {base} ({numero(fator)} {base} por {canonica})."
-        )
-        return ConversaoCaseira(
-            quantidade=total,
-            base=base,
-            unidade_original=unidade,
-            medida_canonica=canonica,
-            observacao=obs,
-        )
-
-    # Fio (azeite/óleo).
+        return _converter_volume(unidade, un_norm, quantidade, nome_exibicao, ing_norm, base_alvo)
     if un_norm in ("fio", "fios"):
-        base = GRAMA if base_alvo == GRAMA else MILILITRO
-        fator = Decimal("5")
-        total = quantidade * fator
-        obs = (
-            f"{numero(quantidade)} fio(s) de {nome_exibicao} estimados por padrão: "
-            f"{numero(total)} {base} ({numero(fator)} {base} por fio)."
-        )
-        return ConversaoCaseira(
-            quantidade=total,
-            base=base,
-            unidade_original=unidade,
-            medida_canonica="fio",
-            observacao=obs,
-        )
-
-    # Folha (couve, louro, etc.).
+        return _converter_fio(unidade, quantidade, nome_exibicao, base_alvo)
     if un_norm in ("folha", "folhas"):
-        if base_alvo == MILILITRO:
-            raise ErroMedida(
-                f"A medida {unidade!r} (peso) não se aplica a {nome_exibicao}, medido em volume ({MILILITRO})."
-            )
-        if "couve" in ing_norm:
-            fator = Decimal("25")
-        elif "louro" in ing_norm:
-            fator = Decimal("1")
-        else:
-            fator = Decimal("10")
-        total = quantidade * fator
-        obs = (
-            f"{numero(quantidade)} folha(s) de {nome_exibicao} estimadas por padrão: "
-            f"{numero(total)} g ({numero(fator)} g por folha)."
-        )
-        return ConversaoCaseira(
-            quantidade=total,
-            base=GRAMA,
-            unidade_original=unidade,
-            medida_canonica="folha",
-            observacao=obs,
-        )
-
-    # Demais medidas discretas em gramas.
+        return _converter_folha(unidade, quantidade, nome_exibicao, ing_norm, base_alvo)
     if un_norm in _DISCRETAS_G:
-        if base_alvo == MILILITRO:
-            raise ErroMedida(
-                f"A medida {unidade!r} (peso) não se aplica a {nome_exibicao}, medido em volume ({MILILITRO})."
-            )
-        canonica, fator = _DISCRETAS_G[un_norm]
-        total = quantidade * fator
-        obs = (
-            f"{numero(quantidade)} {canonica}(s) de {nome_exibicao} estimados por padrão: "
-            f"{numero(total)} g ({numero(fator)} g por {canonica})."
-        )
-        return ConversaoCaseira(
-            quantidade=total,
-            base=GRAMA,
-            unidade_original=unidade,
-            medida_canonica=canonica,
-            observacao=obs,
-        )
-
+        return _converter_discreta(unidade, un_norm, quantidade, nome_exibicao, base_alvo)
     raise ErroMedida(_mensagem_erro(unidade))
+
+
+def resolver_unidade_ou_medida(
+    unidade: str,
+    quantidade: Decimal,
+    ingrediente: str = "",
+    base_alvo: str | None = None,
+    onde: str | None = None,
+) -> QuantidadeResolvida:
+    """Resolve unidade padrão (`unidades.py`) ou medida caseira (`medidas.py`) em um só lugar."""
+    try:
+        medida = interpretar_unidade(unidade, onde)
+        return QuantidadeResolvida(
+            quantidade_base=quantidade * medida.fator,
+            base=medida.base,
+            quantidade_entrada=quantidade,
+            unidade_entrada=unidade,
+        )
+    except ErroUnidade:
+        conv = converter_medida_caseira(unidade, quantidade, ingrediente=ingrediente, base_alvo=base_alvo)
+        return QuantidadeResolvida(
+            quantidade_base=conv.quantidade,
+            base=conv.base,
+            quantidade_entrada=conv.quantidade,
+            unidade_entrada=conv.base,
+            conversao=conv,
+        )

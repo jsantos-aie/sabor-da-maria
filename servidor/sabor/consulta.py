@@ -9,10 +9,11 @@ from pathlib import Path
 from typing import Any
 
 from sabor.despensa import Custo, Despensa, ErroPlanilha, Item, Situacao, carregar
-from sabor.dinheiro import centavos, em_reais, em_reais_exato, numero
-from sabor.estado import Categoria, Estado, EstoqueExtra, PesoUnidade, normalizar_chave
-from sabor.medidas import ErroMedida, converter_medida_caseira, eh_a_gosto
-from sabor.unidades import GRAMA, UNIDADE, ErroUnidade, interpretar_unidade, para_decimal
+from sabor.dinheiro import centavos, em_reais, em_reais_exato
+from sabor.estado import Categoria, Estado, EstoqueExtra, PesoUnidade, Resposta, normalizar_chave
+from sabor.formatacao import erro_na_planilha, erro_no_pedido, formatar_quantidade
+from sabor.medidas import ErroMedida, eh_a_gosto, resolver_unidade_ou_medida
+from sabor.unidades import GRAMA, UNIDADE, ErroUnidade, para_decimal
 
 _AVISO_LISTA = (
     "Estoque e preços são os da planilha. O custo unitário é o preço total pago dividido "
@@ -20,12 +21,8 @@ _AVISO_LISTA = (
 )
 
 
-def _quantidade(valor: Decimal, base: str) -> str:
-    return f"{numero(valor)} {base}"
-
-
 def _origem(item: Item) -> str:
-    return f"{em_reais(item.preco_total)} pagos por {_quantidade(item.comprado, item.base)}"
+    return f"{em_reais(item.preco_total)} pagos por {formatar_quantidade(item.comprado, item.base)}"
 
 
 def _descrever(
@@ -36,21 +33,21 @@ def _descrever(
 ) -> dict[str, str]:
     descricao = {
         "ingrediente": item.nome,
-        "em_estoque": _quantidade(item.estoque, item.base),
+        "em_estoque": formatar_quantidade(item.estoque, item.base),
         "custo_unitario": f"{em_reais_exato(item.custo_unitario)} por {item.base}",
         "custo_unitario_vem_de": _origem(item),
     }
     if reservado > 0:
         disponivel = max(Decimal("0"), item.estoque - reservado)
-        descricao["reservado"] = _quantidade(reservado, item.base)
-        descricao["disponivel"] = _quantidade(disponivel, item.base)
+        descricao["reservado"] = formatar_quantidade(reservado, item.base)
+        descricao["disponivel"] = formatar_quantidade(disponivel, item.base)
     if extra is not None and extra.quantidade > 0:
-        descricao["estoque_extra"] = _quantidade(extra.quantidade, extra.base)
+        descricao["estoque_extra"] = formatar_quantidade(extra.quantidade, extra.base)
     if item.base == UNIDADE:
         if peso_salvo is not None:
             descricao["observacao"] = (
                 f"Comprado por unidade. A planilha não diz o peso, mas ela informou "
-                f"{_quantidade(peso_salvo.peso_g, GRAMA)} por unidade ({peso_salvo.frase_original})."
+                f"{formatar_quantidade(peso_salvo.peso_g, GRAMA)} por unidade ({peso_salvo.frase_original})."
             )
         else:
             descricao["observacao"] = (
@@ -63,8 +60,8 @@ def _descrever(
 def _descrever_extra(extra: EstoqueExtra) -> dict[str, str]:
     return {
         "ingrediente": extra.ingrediente,
-        "em_estoque": _quantidade(extra.quantidade, extra.base),
-        "disponivel": _quantidade(extra.quantidade, extra.base),
+        "em_estoque": formatar_quantidade(extra.quantidade, extra.base),
+        "disponivel": formatar_quantidade(extra.quantidade, extra.base),
         "custo_unitario": f"{em_reais_exato(extra.custo_unitario)} por {extra.base}",
         "custo_unitario_vem_de": f"compra anterior ({extra.origem})",
         "observacao": "Item vindo de compra anterior (salvo no estoque extra, fora da planilha original).",
@@ -79,10 +76,6 @@ def _buscar_extras(extras: dict[tuple[str, str], EstoqueExtra], ingrediente: str
     return [extra for (chave, _), extra in extras.items() if chave_pedido in chave]
 
 
-def _erro_no_pedido(motivo: str) -> dict[str, Any]:
-    return {"situacao": "erro_no_pedido", "motivo": motivo}
-
-
 def _calculado(
     custo: Custo,
     frase_peso: str | None = None,
@@ -93,27 +86,24 @@ def _calculado(
     total = em_reais(custo.valor)
     origem = _origem(item)
     if peso is None:
-        # Pedido e planilha na mesma grandeza.
         base, unitario = item.base, item.custo_unitario
-        pedido = _quantidade(custo.quantidade_na_base, base)
+        pedido = formatar_quantidade(custo.quantidade_na_base, base)
         acima_do_estoque = custo.quantidade_na_base > item.estoque
         disponivel_base = max(Decimal("0"), item.estoque - reservado)
         acima_do_disponivel = reservado > 0 and custo.quantidade_na_base > disponivel_base
     elif item.base == UNIDADE:
-        # Comprado por unidade, pedido em gramas, com o peso que ela informou.
         base, unitario = GRAMA, item.custo_unitario / peso
-        pedido = _quantidade(custo.quantidade_na_base, base)
-        origem += f" de {_quantidade(peso, GRAMA)}"
+        pedido = formatar_quantidade(custo.quantidade_na_base, base)
+        origem += f" de {formatar_quantidade(peso, GRAMA)}"
         acima_do_estoque = custo.quantidade_na_base > item.estoque * peso
         disponivel_base = max(Decimal("0"), (item.estoque - reservado) * peso)
         acima_do_disponivel = reservado > 0 and custo.quantidade_na_base > disponivel_base
     else:
-        # Comprado por peso, pedido em unidades, com o peso que ela informou.
         base, unitario = item.base, item.custo_unitario
         unidades = custo.quantidade_na_base / peso
         pedido = (
-            f"{_quantidade(unidades, UNIDADE)} de {_quantidade(peso, GRAMA)} "
-            f"({_quantidade(custo.quantidade_na_base, base)})"
+            f"{formatar_quantidade(unidades, UNIDADE)} de {formatar_quantidade(peso, GRAMA)} "
+            f"({formatar_quantidade(custo.quantidade_na_base, base)})"
         )
         acima_do_estoque = custo.quantidade_na_base > item.estoque
         disponivel_base = max(Decimal("0"), item.estoque - reservado)
@@ -124,31 +114,27 @@ def _calculado(
         "ingrediente": item.nome,
         "quantidade": pedido,
         "custo": total,
-        "conta": f"{_quantidade(custo.quantidade_na_base, base)} × {em_reais_exato(unitario)} por {base} = {total}",
+        "conta": f"{formatar_quantidade(custo.quantidade_na_base, base)} × {em_reais_exato(unitario)} por {base} = {total}",
         "custo_unitario_vem_de": origem,
-        "em_estoque": _quantidade(item.estoque, item.base),
+        "em_estoque": formatar_quantidade(item.estoque, item.base),
     }
     if reservado > 0:
-        resposta["reservado"] = _quantidade(reservado, item.base)
-        resposta["disponivel"] = _quantidade(max(Decimal("0"), item.estoque - reservado), item.base)
+        resposta["reservado"] = formatar_quantidade(reservado, item.base)
+        resposta["disponivel"] = formatar_quantidade(max(Decimal("0"), item.estoque - reservado), item.base)
     if peso is not None:
-        if frase_peso:
-            resposta["peso_informado"] = (
-                f"{_quantidade(peso, GRAMA)} por unidade, salvo da conversa ({frase_peso}). "
-                "Esse peso não está na planilha."
-            )
-        else:
-            resposta["peso_informado"] = (
-                f"{_quantidade(peso, GRAMA)} por unidade, dito por ela na conversa. "
-                "Esse peso não está na planilha."
-            )
+        origem_peso = f"salvo da conversa ({frase_peso})" if frase_peso else "dito por ela na conversa"
+        resposta["peso_informado"] = (
+            f"{formatar_quantidade(peso, GRAMA)} por unidade, {origem_peso}. "
+            "Esse peso não está na planilha."
+        )
     if acima_do_estoque:
         resposta["aviso"] = "A quantidade pedida é maior que o estoque da planilha."
     elif acima_do_disponivel:
+        livres = max(Decimal("0"), item.estoque - reservado)
         resposta["aviso"] = (
             f"A quantidade pedida é maior que o estoque disponível "
-            f"({_quantidade(max(Decimal('0'), item.estoque - reservado), item.base)} livres; "
-            f"{_quantidade(reservado, item.base)} já estão reservados para outros pratos)."
+            f"({formatar_quantidade(livres, item.base)} livres; "
+            f"{formatar_quantidade(reservado, item.base)} já estão reservados para outros pratos)."
         )
     return resposta
 
@@ -162,6 +148,58 @@ def _sem_valor(custo: Custo) -> dict[str, Any]:
     if custo.falta_saber:
         resposta["falta_perguntar"] = custo.falta_saber
     return resposta
+
+
+def _listar_despensa(
+    despensa: Despensa,
+    pesos_salvos: dict[str, PesoUnidade],
+    reservas: dict[str, Decimal],
+    extras: dict[tuple[str, str], EstoqueExtra],
+    saldo: Decimal | None,
+    respostas_salvas: tuple[Resposta, ...],
+) -> dict[str, Any]:
+    resposta_lista: dict[str, Any] = {
+        "situacao": "lista",
+        "aviso": _AVISO_LISTA,
+        "itens": [
+            _descrever(
+                item,
+                pesos_salvos.get(item.nome),
+                reservas.get(item.nome, Decimal("0")),
+                extras.get((normalizar_chave(item.nome), item.base)),
+            )
+            for item in despensa.itens
+        ],
+    }
+    if saldo is not None:
+        resposta_lista["saldo_disponivel"] = em_reais(saldo)
+    if extras:
+        resposta_lista["estoque_extra"] = [
+            {
+                "ingrediente": extra.ingrediente,
+                "disponivel": formatar_quantidade(extra.quantidade, extra.base),
+                "custo_unitario": f"{em_reais_exato(extra.custo_unitario)} por {extra.base}",
+            }
+            for extra in extras.values()
+        ]
+    cozinha_salva = [r for r in respostas_salvas if r.categoria is not Categoria.PREFERENCIA]
+    preferencias_salvas = [r for r in respostas_salvas if r.categoria is Categoria.PREFERENCIA]
+    if cozinha_salva:
+        resposta_lista["cozinha_ja_registrada"] = [
+            {
+                "item": r.rotulo,
+                "categoria": r.categoria.value,
+                "status": r.status.value,
+                "frase_original": r.frase_original,
+            }
+            for r in cozinha_salva
+        ]
+    if preferencias_salvas:
+        resposta_lista["preferencias"] = [
+            {"item": r.rotulo, "status": r.status.value, "frase_original": r.frase_original}
+            for r in preferencias_salvas
+        ]
+    return resposta_lista
 
 
 def _so_o_item(
@@ -211,6 +249,89 @@ def _so_o_item(
     }
 
 
+def _consultar_custo_extra(extra: EstoqueExtra, quantidade: object, unidade: str) -> dict[str, Any]:
+    try:
+        qtd_dec = para_decimal(quantidade)
+    except ValueError:
+        return erro_no_pedido(f"A quantidade precisa ser um número, e veio {quantidade!r}.")
+    if qtd_dec <= 0 and not eh_a_gosto(unidade):
+        return erro_no_pedido("A quantidade precisa ser maior que zero.")
+    try:
+        resolvida = resolver_unidade_ou_medida(
+            unidade, qtd_dec, ingrediente=extra.ingrediente, base_alvo=extra.base, onde="no pedido"
+        )
+    except ErroMedida as erro:
+        return erro_no_pedido(str(erro))
+
+    if resolvida.base != extra.base:
+        return {
+            "situacao": Situacao.SEM_CUSTO_NESSA_UNIDADE.value,
+            "ingrediente": extra.ingrediente,
+            "motivo": f"{extra.ingrediente} está no estoque extra em {extra.base}, não em {resolvida.base}.",
+        }
+    na_base = resolvida.quantidade_base
+    total = em_reais(centavos(na_base * extra.custo_unitario))
+    resposta: dict[str, Any] = {
+        "situacao": Situacao.CALCULADO.value,
+        "ingrediente": extra.ingrediente,
+        "quantidade": formatar_quantidade(na_base, extra.base),
+        "custo": total,
+        "conta": (
+            f"{formatar_quantidade(na_base, extra.base)} × "
+            f"{em_reais_exato(extra.custo_unitario)} por {extra.base} = {total}"
+        ),
+        "custo_unitario_vem_de": f"compra anterior ({extra.origem})",
+        "em_estoque": f"{formatar_quantidade(extra.quantidade, extra.base)} (estoque extra)",
+    }
+    if resolvida.conversao is not None:
+        resposta["conversao_medida_caseira"] = resolvida.conversao.observacao
+    if na_base > extra.quantidade:
+        resposta["aviso"] = "A quantidade pedida é maior que o estoque extra disponível."
+    return resposta
+
+
+def _consultar_custo_despensa(
+    despensa: Despensa,
+    ingrediente: str,
+    achados: tuple[Item, ...],
+    quantidade: object,
+    unidade: str,
+    peso: Decimal | None,
+    frase_peso: str | None,
+    reservado: Decimal,
+) -> dict[str, Any]:
+    try:
+        qtd_dec = para_decimal(quantidade)
+    except ValueError:
+        return erro_no_pedido(f"A quantidade precisa ser um número, e veio {quantidade!r}.")
+
+    nome_alvo = achados[0].nome if len(achados) == 1 else ingrediente
+    base_alvo = achados[0].base if len(achados) == 1 else None
+    try:
+        resolvida = resolver_unidade_ou_medida(
+            unidade, qtd_dec, ingrediente=nome_alvo, base_alvo=base_alvo, onde="no pedido"
+        )
+    except ErroMedida as erro:
+        return erro_no_pedido(str(erro))
+
+    try:
+        custo = despensa.custo(ingrediente, resolvida.quantidade_entrada, resolvida.unidade_entrada, peso)
+    except ErroUnidade as erro:
+        return erro_no_pedido(str(erro))
+    except ValueError as erro:
+        texto = str(erro)
+        if texto.startswith("não é um número"):
+            texto = f"A quantidade precisa ser um número, e veio {quantidade!r}."
+        return erro_no_pedido(texto[:1].upper() + texto[1:])
+
+    if custo.situacao is Situacao.CALCULADO:
+        resposta = _calculado(custo, frase_peso=frase_peso, reservado=reservado)
+        if resolvida.conversao is not None:
+            resposta["conversao_medida_caseira"] = resolvida.conversao.observacao
+        return resposta
+    return _sem_valor(custo)
+
+
 def consultar(
     planilha: str | Path,
     ingrediente: str | None = None,
@@ -221,7 +342,7 @@ def consultar(
 ) -> dict[str, Any]:
     """Responde a uma consulta à despensa. Sempre devolve um dicionário com a chave `situacao`.
 
-    Se `banco` for informado, lê pesos salvos, reservas ativas, estoque extra e saldo do SQLite.
+    Se `banco` for informado, lê pesos salvos, reservas ativas, estoque extra, saldo e respostas do SQLite.
     """
     ingrediente = (ingrediente or "").strip() or None
     unidade = (unidade or "").strip() or None
@@ -229,28 +350,28 @@ def consultar(
         quantidade = None
 
     if ingrediente is None and (quantidade is not None or unidade is not None):
-        return _erro_no_pedido("Para calcular um custo, informe o ingrediente.")
+        return erro_no_pedido("Para calcular um custo, informe o ingrediente.")
     if quantidade is not None and unidade is None:
-        return _erro_no_pedido("Faltou a unidade da quantidade: g, kg, ml, L, un ou uma medida caseira.")
+        return erro_no_pedido("Faltou a unidade da quantidade: g, kg, ml, L, un ou uma medida caseira.")
     if unidade is not None and quantidade is None:
         if eh_a_gosto(unidade):
             quantidade = Decimal("1")
         else:
-            return _erro_no_pedido("Faltou a quantidade. Sem ela não há o que calcular.")
+            return erro_no_pedido("Faltou a quantidade. Sem ela não há o que calcular.")
 
     try:
         despensa = carregar(planilha)
     except (ErroPlanilha, ErroUnidade) as erro:
-        return {"situacao": "erro_na_planilha", "motivo": str(erro)}
+        return erro_na_planilha(str(erro))
     except OSError as erro:
-        return {"situacao": "erro_na_planilha", "motivo": f"Não consegui abrir a planilha: {erro}"}
+        return erro_na_planilha(f"Não consegui abrir a planilha: {erro}")
 
     if banco is not None:
         estado = Estado(banco)
         pesos_salvos = estado.listar_pesos_unidade()
         reservas = estado.reservas_ativas_despensa()
         extras = estado.estoque_extra_disponivel()
-        saldo = estado.saldo_disponivel()
+        saldo: Decimal | None = estado.saldo_disponivel()
         respostas_salvas = estado.listar_respostas()
     else:
         pesos_salvos = {}
@@ -260,111 +381,25 @@ def consultar(
         respostas_salvas = ()
 
     if ingrediente is None:
-        resposta_lista: dict[str, Any] = {
-            "situacao": "lista",
-            "aviso": _AVISO_LISTA,
-            "itens": [
-                _descrever(
-                    item,
-                    pesos_salvos.get(item.nome),
-                    reservas.get(item.nome, Decimal("0")),
-                    extras.get((normalizar_chave(item.nome), item.base)),
-                )
-                for item in despensa.itens
-            ],
-        }
-        if saldo is not None:
-            resposta_lista["saldo_disponivel"] = em_reais(saldo)
-        if extras:
-            resposta_lista["estoque_extra"] = [
-                {
-                    "ingrediente": extra.ingrediente,
-                    "disponivel": _quantidade(extra.quantidade, extra.base),
-                    "custo_unitario": f"{em_reais_exato(extra.custo_unitario)} por {extra.base}",
-                }
-                for extra in extras.values()
-            ]
-        cozinha_salva = [r for r in respostas_salvas if r.categoria is not Categoria.PREFERENCIA]
-        preferencias_salvas = [r for r in respostas_salvas if r.categoria is Categoria.PREFERENCIA]
-        if cozinha_salva:
-            resposta_lista["cozinha_ja_registrada"] = [
-                {
-                    "item": r.rotulo,
-                    "categoria": r.categoria.value,
-                    "status": r.status.value,
-                    "frase_original": r.frase_original,
-                }
-                for r in cozinha_salva
-            ]
-        if preferencias_salvas:
-            resposta_lista["preferencias"] = [
-                {
-                    "item": r.rotulo,
-                    "status": r.status.value,
-                    "frase_original": r.frase_original,
-                }
-                for r in preferencias_salvas
-            ]
-        return resposta_lista
+        return _listar_despensa(despensa, pesos_salvos, reservas, extras, saldo, respostas_salvas)
     if quantidade is None:
         return _so_o_item(despensa, ingrediente, pesos_salvos, reservas, extras)
 
-    frase_peso: str | None = None
     try:
         peso = None if peso_da_unidade_g is None else para_decimal(peso_da_unidade_g)
     except ValueError:
-        return _erro_no_pedido(f"O peso da unidade precisa ser um número em gramas, e veio {peso_da_unidade_g!r}.")
+        return erro_no_pedido(
+            f"O peso da unidade precisa ser um número em gramas, e veio {peso_da_unidade_g!r}."
+        )
 
     achados = despensa.procurar(ingrediente)
     if not achados and extras:
         extras_achados = _buscar_extras(extras, ingrediente)
         if len(extras_achados) == 1:
-            extra = extras_achados[0]
-            try:
-                qtd_dec = para_decimal(quantidade)
-            except ValueError:
-                return _erro_no_pedido(f"A quantidade precisa ser um número, e veio {quantidade!r}.")
-            if qtd_dec <= 0 and not eh_a_gosto(unidade):
-                return _erro_no_pedido("A quantidade precisa ser maior que zero.")
-            observacao_caseira: str | None = None
-            try:
-                medida = interpretar_unidade(unidade, "no pedido")
-                na_base = qtd_dec * medida.fator
-                base_efetiva = medida.base
-            except ErroUnidade:
-                try:
-                    conv = converter_medida_caseira(
-                        unidade, qtd_dec, ingrediente=extra.ingrediente, base_alvo=extra.base
-                    )
-                except ErroMedida as erro:
-                    return _erro_no_pedido(str(erro))
-                na_base = conv.quantidade
-                base_efetiva = conv.base
-                observacao_caseira = conv.observacao
-            if base_efetiva != extra.base:
-                return {
-                    "situacao": Situacao.SEM_CUSTO_NESSA_UNIDADE.value,
-                    "ingrediente": extra.ingrediente,
-                    "motivo": f"{extra.ingrediente} está no estoque extra em {extra.base}, não em {base_efetiva}.",
-                }
-            valor_exato = na_base * extra.custo_unitario
-            total = em_reais(centavos(valor_exato))
-            resp_extra: dict[str, Any] = {
-                "situacao": Situacao.CALCULADO.value,
-                "ingrediente": extra.ingrediente,
-                "quantidade": _quantidade(na_base, extra.base),
-                "custo": total,
-                "conta": f"{_quantidade(na_base, extra.base)} × {em_reais_exato(extra.custo_unitario)} por {extra.base} = {total}",
-                "custo_unitario_vem_de": f"compra anterior ({extra.origem})",
-                "em_estoque": f"{_quantidade(extra.quantidade, extra.base)} (estoque extra)",
-            }
-            if observacao_caseira:
-                resp_extra["conversao_medida_caseira"] = observacao_caseira
-            if na_base > extra.quantidade:
-                resp_extra["aviso"] = "A quantidade pedida é maior que o estoque extra disponível."
-            return resp_extra
+            return _consultar_custo_extra(extras_achados[0], quantidade, unidade)
 
     reservado = Decimal("0")
+    frase_peso: str | None = None
     if len(achados) == 1:
         reservado = reservas.get(achados[0].nome, Decimal("0"))
         if peso is None and achados[0].nome in pesos_salvos:
@@ -372,40 +407,6 @@ def consultar(
             peso = salvo.peso_g
             frase_peso = salvo.frase_original
 
-    try:
-        qtd_dec = para_decimal(quantidade)
-    except ValueError:
-        return _erro_no_pedido(f"A quantidade precisa ser um número, e veio {quantidade!r}.")
-
-    observacao_caseira_pantry: str | None = None
-    unidade_efetiva = unidade
-    qtd_efetiva = qtd_dec
-    try:
-        interpretar_unidade(unidade, "no pedido")
-    except ErroUnidade:
-        nome_alvo = achados[0].nome if len(achados) == 1 else ingrediente
-        base_alvo = achados[0].base if len(achados) == 1 else None
-        try:
-            conv = converter_medida_caseira(unidade, qtd_dec, ingrediente=nome_alvo, base_alvo=base_alvo)
-        except ErroMedida as erro:
-            return _erro_no_pedido(str(erro))
-        qtd_efetiva = conv.quantidade
-        unidade_efetiva = conv.base
-        observacao_caseira_pantry = conv.observacao
-
-    try:
-        custo = despensa.custo(ingrediente, qtd_efetiva, unidade_efetiva, peso)
-    except ErroUnidade as erro:
-        return _erro_no_pedido(str(erro))
-    except ValueError as erro:
-        texto = str(erro)
-        if texto.startswith("não é um número"):
-            texto = f"A quantidade precisa ser um número, e veio {quantidade!r}."
-        return _erro_no_pedido(texto[:1].upper() + texto[1:])
-
-    if custo.situacao is Situacao.CALCULADO:
-        resposta = _calculado(custo, frase_peso=frase_peso, reservado=reservado)
-        if observacao_caseira_pantry:
-            resposta["conversao_medida_caseira"] = observacao_caseira_pantry
-        return resposta
-    return _sem_valor(custo)
+    return _consultar_custo_despensa(
+        despensa, ingrediente, achados, quantidade, unidade, peso, frase_peso, reservado
+    )

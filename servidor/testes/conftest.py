@@ -12,6 +12,19 @@ sys.dont_write_bytecode = True
 PLANILHA_REAL = Path(__file__).resolve().parents[2] / "dados" / "despensa_dona_maria.xlsx"
 
 
+def tem_numero(valor) -> bool:
+    """Retorna True se houver qualquer int/float cru (exceto bool) dentro de uma resposta MCP."""
+    if isinstance(valor, bool):
+        return False
+    if isinstance(valor, (int, float)):
+        return True
+    if isinstance(valor, dict):
+        return any(tem_numero(v) for v in valor.values())
+    if isinstance(valor, list):
+        return any(tem_numero(v) for v in valor)
+    return False
+
+
 @pytest.fixture(scope="session")
 def despensa():
     from sabor.despensa import carregar

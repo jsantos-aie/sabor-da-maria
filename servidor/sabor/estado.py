@@ -6,7 +6,6 @@ Valores decimais são gravados como TEXT, nunca REAL/float (ADR-0005).
 
 import os
 import sqlite3
-import unicodedata
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -15,6 +14,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Iterator
 
+from sabor.formatacao import remover_acentos
 from sabor.unidades import para_decimal
 
 ORCAMENTO_INICIAL = Decimal("80.00")
@@ -209,9 +209,7 @@ def normalizar_chave(texto: str) -> str:
     limpo = " ".join(str(texto).split()).lower()
     if not limpo:
         raise ValueError("O item não pode ficar vazio.")
-    return "".join(
-        letra for letra in unicodedata.normalize("NFKD", limpo) if not unicodedata.combining(letra)
-    )
+    return remover_acentos(limpo)
 
 
 def _agora_utc() -> str:
@@ -357,16 +355,23 @@ class Estado:
                 )
         return Resposta(chave, rotulo, cat, st, frase, agora)
 
-    def buscar_resposta(self, item: str) -> Resposta | None:
+    def buscar_resposta(
+        self,
+        item: str,
+        con: sqlite3.Connection | None = None,
+    ) -> Resposta | None:
         if not str(item).strip():
             return None
         chave = normalizar_chave(item)
-        with closing(self._conectar()) as con:
-            linha = con.execute(
-                "SELECT chave, rotulo, categoria, status, frase_original, atualizado_em "
-                "FROM respostas WHERE chave = ?",
-                (chave,),
-            ).fetchone()
+        sql = (
+            "SELECT chave, rotulo, categoria, status, frase_original, atualizado_em "
+            "FROM respostas WHERE chave = ?"
+        )
+        if con is not None:
+            linha = con.execute(sql, (chave,)).fetchone()
+        else:
+            with closing(self._conectar()) as nova_con:
+                linha = nova_con.execute(sql, (chave,)).fetchone()
         if linha is None:
             return None
         return Resposta(
@@ -378,12 +383,16 @@ class Estado:
             atualizado_em=linha["atualizado_em"],
         )
 
-    def listar_respostas(self) -> tuple[Resposta, ...]:
-        with closing(self._conectar()) as con:
-            linhas = con.execute(
-                "SELECT chave, rotulo, categoria, status, frase_original, atualizado_em "
-                "FROM respostas ORDER BY categoria, chave"
-            ).fetchall()
+    def listar_respostas(self, con: sqlite3.Connection | None = None) -> tuple[Resposta, ...]:
+        sql = (
+            "SELECT chave, rotulo, categoria, status, frase_original, atualizado_em "
+            "FROM respostas ORDER BY categoria, chave"
+        )
+        if con is not None:
+            linhas = con.execute(sql).fetchall()
+        else:
+            with closing(self._conectar()) as nova_con:
+                linhas = nova_con.execute(sql).fetchall()
         return tuple(
             Resposta(
                 chave=linha["chave"],
@@ -431,16 +440,23 @@ class Estado:
                 )
         return PesoUnidade(nome, peso_g, frase, agora)
 
-    def buscar_peso_unidade(self, ingrediente: str) -> PesoUnidade | None:
+    def buscar_peso_unidade(
+        self,
+        ingrediente: str,
+        con: sqlite3.Connection | None = None,
+    ) -> PesoUnidade | None:
         nome = " ".join(str(ingrediente).split())
         if not nome:
             return None
-        with closing(self._conectar()) as con:
-            linha = con.execute(
-                "SELECT ingrediente, peso_g, frase_original, atualizado_em "
-                "FROM pesos_unidade WHERE ingrediente = ?",
-                (nome,),
-            ).fetchone()
+        sql = (
+            "SELECT ingrediente, peso_g, frase_original, atualizado_em "
+            "FROM pesos_unidade WHERE ingrediente = ?"
+        )
+        if con is not None:
+            linha = con.execute(sql, (nome,)).fetchone()
+        else:
+            with closing(self._conectar()) as nova_con:
+                linha = nova_con.execute(sql, (nome,)).fetchone()
         if linha is None:
             return None
         return PesoUnidade(
@@ -712,6 +728,126 @@ class Estado:
                 estimativa=bool(linha["estimativa"]),
             )
             for linha in linhas
+        )
+
+    def inserir_prato_aceito(
+        self,
+        con: sqlite3.Connection,
+        *,
+        chave: str,
+        nome: str,
+        porcoes_receita: Decimal,
+        porcoes_delivery: Decimal | None,
+        porcoes_efetivas: Decimal,
+        custo_total_exato: Decimal,
+        custo_compras: Decimal,
+        url_receita: str | None,
+    ) -> int:
+        agora = _agora_utc()
+        cur = con.execute(
+            """
+            INSERT INTO pratos (
+                chave, nome, status, porcoes_receita, porcoes_delivery, porcoes_efetivas,
+                custo_total_exato, custo_compras, preco_definido, url_receita, aceito_em, atualizado_em
+            ) VALUES (?, ?, 'aceito', ?, ?, ?, ?, ?, NULL, ?, ?, ?)
+            """,
+            (
+                chave,
+                nome,
+                str(porcoes_receita),
+                None if porcoes_delivery is None else str(porcoes_delivery),
+                str(porcoes_efetivas),
+                str(custo_total_exato),
+                str(custo_compras),
+                url_receita,
+                agora,
+                agora,
+            ),
+        )
+        assert cur.lastrowid is not None
+        return int(cur.lastrowid)
+
+    def registrar_reserva(
+        self,
+        con: sqlite3.Connection,
+        *,
+        prato_id: int,
+        origem: str,
+        ingrediente: str,
+        base: str,
+        quantidade: Decimal,
+    ) -> None:
+        con.execute(
+            """
+            INSERT INTO reservas_estoque (prato_id, origem, ingrediente, base, quantidade)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (prato_id, origem, ingrediente, base, str(quantidade)),
+        )
+
+    def registrar_item_prato(
+        self,
+        con: sqlite3.Connection,
+        *,
+        prato_id: int,
+        ingrediente: str,
+        origem: str,
+        quantidade: Decimal,
+        base: str,
+        custo_unitario: Decimal,
+        subtotal_exato: Decimal,
+    ) -> None:
+        con.execute(
+            """
+            INSERT INTO itens_prato (
+                prato_id, ingrediente, origem, quantidade, base, custo_unitario, subtotal_exato
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (prato_id, ingrediente, origem, str(quantidade), base, str(custo_unitario), str(subtotal_exato)),
+        )
+
+    def registrar_compra_prato(
+        self,
+        con: sqlite3.Connection,
+        *,
+        prato_id: int,
+        ingrediente: str,
+        base: str,
+        quantidade_pacote: Decimal,
+        quantidade_usada: Decimal,
+        sobra: Decimal,
+        preco_pacote: Decimal,
+        custo_unitario: Decimal,
+        estimativa: bool,
+    ) -> None:
+        con.execute(
+            """
+            INSERT INTO compras_prato (
+                prato_id, ingrediente, base, quantidade_pacote, quantidade_usada,
+                sobra, preco_pacote, custo_unitario, efetivada, estimativa
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+            """,
+            (
+                prato_id,
+                ingrediente,
+                base,
+                str(quantidade_pacote),
+                str(quantidade_usada),
+                str(sobra),
+                str(preco_pacote),
+                str(custo_unitario),
+                1 if estimativa else 0,
+            ),
+        )
+
+    def efetivar_compra_prato(self, con: sqlite3.Connection, compra_id: int) -> None:
+        con.execute("UPDATE compras_prato SET efetivada = 1 WHERE id = ?", (compra_id,))
+
+    def marcar_prato_desfeito(self, con: sqlite3.Connection, prato_id: int) -> None:
+        con.execute("DELETE FROM reservas_estoque WHERE prato_id = ?", (prato_id,))
+        con.execute(
+            "UPDATE pratos SET status = 'desfeito', atualizado_em = ? WHERE id = ?",
+            (_agora_utc(), prato_id),
         )
 
     def itens_do_prato(self, con: sqlite3.Connection | None, prato_id: int) -> tuple[ItemPrato, ...]:
