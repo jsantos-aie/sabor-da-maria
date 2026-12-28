@@ -203,3 +203,24 @@ def test_densidades_nao_sofrem_colisao_por_substring():
 
     leite_coco = converter_medida_caseira("colher de sopa", Decimal("1"), ingrediente="leite de coco")
     assert (leite_coco.quantidade, leite_coco.base) == (Decimal("15"), "ml")
+
+
+def test_densidades_e_liquidos_reconhecem_plurais_sem_colisao():
+    for ing, esperado in (
+        ("amêndoas", (Decimal("6.0"), "g")),
+        ("queijos", (Decimal("6.0"), "g")),
+        ("farinhas", (Decimal("7.5"), "g")),
+        ("pimentas", (Decimal("7.5"), "g")),
+        ("feijões", (Decimal("11.25"), "g")),
+        ("óleos", (Decimal("15"), "ml")),
+        ("azeites", (Decimal("15"), "ml")),
+        ("sucos", (Decimal("15"), "ml")),
+        ("vinhos", (Decimal("15"), "ml")),
+        ("leites", (Decimal("15"), "ml")),
+        ("doces de leite", (Decimal("12.0"), "g")),
+        ("salsinha", (Decimal("3.0"), "g")),
+        ("salsa", (Decimal("3.0"), "g")),
+        ("pimentão", (Decimal("12.0"), "g")),
+    ):
+        conv = converter_medida_caseira("colher de sopa", Decimal("1"), ingrediente=ing)
+        assert (conv.quantidade, conv.base) == esperado, ing

@@ -93,3 +93,14 @@ def avaliar_preco_escolhido(
     lucro = centavos(lucro_exato)
     margem_real = lucro_exato / preco
     return preco, taxa, lucro, margem_real
+
+
+def prejuizo_por_porcao_exato(
+    cmv_por_porcao_exato: Decimal,
+    preco_centavos: Decimal,
+) -> Decimal:
+    """Prejuízo exato por porção antes de arredondar; zero quando não há prejuízo."""
+    cmv = _exigir_decimal_positivo(cmv_por_porcao_exato, "cmv_por_porcao_exato")
+    preco = _exigir_decimal_positivo(preco_centavos, "preco_centavos")
+    diferenca = cmv - FATOR_LIQUIDO * preco
+    return diferenca if diferenca > 0 else Decimal("0")

@@ -57,3 +57,19 @@ def test_custo_unitario_mostra_as_casas_que_tem(valor, esperado):
     from sabor.dinheiro import em_reais_exato
 
     assert em_reais_exato(Decimal(valor)) == esperado
+
+
+def test_zero_negativo_nunca_aparece_na_formatacao():
+    from sabor.dinheiro import centavos_para_cima, em_reais_exato, numero
+
+    c = centavos(Decimal("-0.001"))
+    assert c == Decimal("0.00")
+    assert not c.is_signed()
+
+    cu = centavos_para_cima(Decimal("-0.001"))
+    assert cu == Decimal("0.00")
+    assert not cu.is_signed()
+
+    assert em_reais(Decimal("-0.001")) == "R$ 0,00"
+    assert numero(Decimal("-0.01"), casas=1) == "0"
+    assert em_reais_exato(Decimal("-0.0000001")) == "R$ 0,00"

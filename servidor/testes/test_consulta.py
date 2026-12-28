@@ -303,3 +303,37 @@ def test_buscar_extras_usa_palavra_inteira_e_nao_casa_sal_com_salsinha():
     }
     assert _buscar_extras(extras_so_salsinha, "sal") == []
 
+
+def test_consultar_custo_extra_em_duas_bases_ou_ambiguo(tmp_path):
+    from decimal import Decimal
+    from conftest import tem_numero
+    from sabor.estado import Estado
+
+    banco = tmp_path / "sabor.db"
+    estado = Estado(banco)
+    with estado.transacao() as con:
+        estado.adicionar_estoque_extra(con, "creme de leite", "g", Decimal("200"), Decimal("0.02"), "A")
+        estado.adicionar_estoque_extra(con, "creme de leite", "ml", Decimal("200"), Decimal("0.03"), "B")
+        estado.adicionar_estoque_extra(con, "cogumelo paris", "g", Decimal("100"), Decimal("0.05"), "C")
+        estado.adicionar_estoque_extra(con, "cogumelo shitake", "g", Decimal("100"), Decimal("0.06"), "D")
+
+    em_g = consultar(PLANILHA_REAL, "creme de leite", 100, "g", banco=banco)
+    assert em_g["situacao"] == "calculado"
+    assert em_g["custo"] == "R$ 2,00"
+    assert not tem_numero(em_g)
+
+    em_ml = consultar(PLANILHA_REAL, "creme de leite", 100, "ml", banco=banco)
+    assert em_ml["situacao"] == "calculado"
+    assert em_ml["custo"] == "R$ 3,00"
+    assert not tem_numero(em_ml)
+
+    em_un = consultar(PLANILHA_REAL, "creme de leite", 1, "un", banco=banco)
+    assert em_un["situacao"] == "sem_custo_nessa_unidade"
+    assert not tem_numero(em_un)
+
+    ambiguo = consultar(PLANILHA_REAL, "cogumelo", 100, "g", banco=banco)
+    assert ambiguo["situacao"] == "ambiguo"
+    assert set(ambiguo["candidatos"]) == {"cogumelo paris", "cogumelo shitake"}
+    assert "falta_perguntar" in ambiguo
+    assert not tem_numero(ambiguo)
+

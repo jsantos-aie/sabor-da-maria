@@ -189,6 +189,22 @@ def test_item_repetido_e_erro(criar_planilha):
         carregar(caminho)
 
 
+def test_item_repetido_diferindo_por_maiuscula_ou_acento_e_erro(criar_planilha):
+    caminho = criar_planilha(
+        estoque=[("Arroz", 5, "kg"), ("arroz", 1, "kg")],
+        precos=[("Arroz", 5, "kg", 24.9), ("arroz", 1, "kg", 5.0)],
+    )
+    with pytest.raises(ErroPlanilha, match="arroz"):
+        carregar(caminho)
+
+    caminho_acento = criar_planilha(
+        estoque=[("Feijão", 1, "kg"), ("Feijao", 1, "kg")],
+        precos=[("Feijão", 1, "kg", 8.0), ("Feijao", 1, "kg", 8.0)],
+    )
+    with pytest.raises(ErroPlanilha, match="Feijao"):
+        carregar(caminho_acento)
+
+
 def test_aba_faltando_e_erro(tmp_path):
     from openpyxl import Workbook
 

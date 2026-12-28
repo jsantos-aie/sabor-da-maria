@@ -78,8 +78,11 @@ def interpretar_unidade(texto: str, onde: str | None = None) -> Medida:
     embalagem = _EMBALAGEM.match(limpo)
     if embalagem:
         tamanho, unidade = embalagem.groups()
+        valor_tamanho = para_decimal(tamanho)
+        if valor_tamanho <= 0:
+            raise ErroUnidade(texto, onde)
         fator, base = _SIMPLES[unidade]
-        return Medida(para_decimal(tamanho) * fator, base)
+        return Medida(valor_tamanho * fator, base)
     raise ErroUnidade(texto, onde)
 
 

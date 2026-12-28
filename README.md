@@ -4,7 +4,7 @@ Consultora de cardápio e precificação para delivery construída sobre o [Herm
 
 **Princípio central: o modelo conversa; o código decide.** O LLM interpreta pedidos, pesquisa receitas na web e explica resultados em português simples. Toda conta, conversão de unidade, trava de viabilidade, reserva de estoque e cálculo de preço sai de domínio determinístico em Python (`Decimal`).
 
-> Etapas **1–6 de 7** concluídas (`v0.6.0`, **215 testes offline**, **12 ADRs**). Pendente: instalação em máquina limpa + vídeo (etapa 7).
+> Etapas **1–6 de 7** concluídas (`v0.6.0`, **229 testes offline**, **12 ADRs**). Pendente: instalação em máquina limpa + vídeo (etapa 7).
 
 ---
 
@@ -83,7 +83,7 @@ Transcrições extraídas do `state.db` da VPS: [etapa 2](docs/conversas-etapa-2
 ## Testes e instalação
 
 ```bash
-cd servidor && uv run pytest   # 215 testes offline (~21 s): domínio + protocolo MCP stdio
+cd servidor && uv run pytest   # 229 testes offline (~21 s): domínio + protocolo MCP stdio + harness
 ```
 
 Instalação do Hermes, patch de segurança, variáveis opcionais (`SABOR_PLANILHA`, `SABOR_BANCO`, `SABOR_ORCAMENTO`) e auditorias: [docs/INSTALACAO.md](docs/INSTALACAO.md). Escopo e roadmap: [docs/PRD.md](docs/PRD.md).

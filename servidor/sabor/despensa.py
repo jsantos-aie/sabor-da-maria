@@ -15,7 +15,7 @@ from pathlib import Path
 from openpyxl import load_workbook
 
 from sabor.dinheiro import centavos
-from sabor.formatacao import mesma_palavra, palavras_busca
+from sabor.formatacao import mesma_palavra, palavras_busca, remover_acentos
 from sabor.unidades import GRAMA, MILILITRO, UNIDADE, ErroUnidade, interpretar_unidade, para_decimal
 
 ABA_ESTOQUE = "Despensa"
@@ -196,14 +196,22 @@ def _linhas(pasta, aba: str, colunas: int) -> dict[str, tuple]:
     if aba not in pasta.sheetnames:
         raise ErroPlanilha(f"A planilha não tem a aba {aba!r}. Abas encontradas: {pasta.sheetnames}.")
     linhas: dict[str, tuple] = {}
+    chaves_vistas: dict[str, str] = {}
     for linha in pasta[aba].iter_rows(min_row=2, max_col=colunas, values_only=True):
         if all(celula is None for celula in linha):
             continue
         nome = str(linha[0] or "").strip()
         if not nome:
             raise ErroPlanilha(f"Há uma linha sem nome de ingrediente na aba {aba!r}: {linha}.")
-        if nome in linhas:
-            raise ErroPlanilha(f"{nome!r} aparece mais de uma vez na aba {aba!r}.")
+        chave_nome = remover_acentos(" ".join(nome.split()).lower())
+        if chave_nome in chaves_vistas:
+            anterior = chaves_vistas[chave_nome]
+            if nome == anterior:
+                raise ErroPlanilha(f"{nome!r} aparece mais de uma vez na aba {aba!r}.")
+            raise ErroPlanilha(
+                f"{nome!r} duplica {anterior!r} na aba {aba!r} (diferindo só por acento, maiúscula ou espaço)."
+            )
+        chaves_vistas[chave_nome] = nome
         linhas[nome] = linha[1:]
     return linhas
 

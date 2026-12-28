@@ -720,6 +720,40 @@ class Estado:
         ).fetchall()
         return [linha["nome"] for linha in linhas]
 
+    def lote_em_uso(
+        self,
+        con: sqlite3.Connection,
+        compra_id: int,
+        ingrediente: str,
+        base: str,
+    ) -> bool:
+        """Retorna True se reservas ativas de `extra` já atingem (FIFO) o lote de `compra_id`."""
+        chave_norm = normalizar_chave(ingrediente)
+        lotes = con.execute(
+            "SELECT compra_id, quantidade FROM estoque_extra "
+            "WHERE ingrediente = ? AND base = ? ORDER BY id ASC",
+            (chave_norm, base),
+        ).fetchall()
+        reservas = con.execute(
+            """
+            SELECT r.quantidade
+            FROM reservas_estoque r
+            JOIN pratos p ON p.id = r.prato_id
+            WHERE p.status = 'aceito' AND r.origem = 'extra'
+              AND r.ingrediente = ? AND r.base = ?
+            """,
+            (chave_norm, base),
+        ).fetchall()
+        total_reservado = sum((para_decimal(r["quantidade"]) for r in reservas), Decimal("0"))
+        if total_reservado <= 0:
+            return False
+        acumulado = Decimal("0")
+        for lote in lotes:
+            if lote["compra_id"] == compra_id:
+                return total_reservado > acumulado
+            acumulado += para_decimal(lote["quantidade"])
+        return False
+
     def definir_preco_prato(self, nome: str, preco: Decimal) -> PratoAceito | None:
         if not isinstance(preco, Decimal):
             raise TypeError(f"preco precisa ser Decimal, e veio {type(preco).__name__}")

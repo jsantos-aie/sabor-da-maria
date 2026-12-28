@@ -18,10 +18,15 @@ from pathlib import Path
 from typing import Any
 
 from sabor.despensa import Despensa, ErroPlanilha, carregar
-from sabor.dinheiro import centavos, em_reais, em_reais_exato, numero
+from sabor.dinheiro import centavos, centavos_para_cima, em_reais, em_reais_exato, numero
 from sabor.estado import Categoria, CompraPrato, Estado, normalizar_chave
 from sabor.formatacao import erro_na_planilha, erro_no_pedido, formatar_quantidade, origem_porcoes
-from sabor.precos import CHAVE_TAXA_DELIVERY, avaliar_preco_escolhido, calcular_cmv_e_precos
+from sabor.precos import (
+    CHAVE_TAXA_DELIVERY,
+    avaliar_preco_escolhido,
+    calcular_cmv_e_precos,
+    prejuizo_por_porcao_exato,
+)
 from sabor.unidades import GRAMA, UNIDADE, ErroUnidade, interpretar_unidade, para_decimal
 from sabor.viabilidade import AnaliseReceita, ErroPedido, analisar_receita, formatar_analise
 
@@ -55,10 +60,16 @@ def _indexar_compras(
         nome_c = str(entrada.get("ingrediente") or "").strip()
         if not nome_c:
             raise ErroPedido("Cada compra precisa informar o ingrediente.")
-        compras_map[normalizar_chave(nome_c)] = entrada
+        chave_c = normalizar_chave(nome_c)
+        if chave_c in compras_map:
+            raise ErroPedido(f"A compra de {nome_c!r} foi informada mais de uma vez.")
+        compras_map[chave_c] = entrada
         achados_c = despensa.procurar(nome_c)
         if len(achados_c) == 1:
-            compras_map[normalizar_chave(achados_c[0].nome)] = entrada
+            chave_item = normalizar_chave(achados_c[0].nome)
+            if chave_item != chave_c and chave_item in compras_map:
+                raise ErroPedido(f"A compra de {nome_c!r} foi informada mais de uma vez.")
+            compras_map[chave_item] = entrada
     return compras_map
 
 
@@ -70,6 +81,7 @@ def _validar_compras(
     compras: list[dict[str, Any]] | None,
 ) -> tuple[list[_CompraValidada], list[str]]:
     compras_map = _indexar_compras(despensa, compras)
+    entradas_usadas: set[int] = set()
     faltando_preco: list[str] = []
     validadas: list[_CompraValidada] = []
 
@@ -81,6 +93,7 @@ def _validar_compras(
                 f"(precisa de {formatar_quantidade(falta.quantidade, falta.base)})"
             )
             continue
+        entradas_usadas.add(id(entrada))
 
         un_pac = str(entrada.get("unidade") or "").strip()
         if not un_pac:
@@ -145,6 +158,12 @@ def _validar_compras(
                 estimativa=estimativa_bruta,
             )
         )
+    for entrada in compras or []:
+        if id(entrada) not in entradas_usadas:
+            nome_extra = str(entrada.get("ingrediente") or "").strip()
+            raise ErroPedido(
+                f"A compra de {nome_extra!r} não corresponde a nenhum ingrediente faltante nesta receita."
+            )
     return validadas, faltando_preco
 
 
@@ -322,7 +341,9 @@ def _reverter_compras(
             continue
         atual = extras_disp.get((normalizar_chave(compra.ingrediente), compra.base))
         disponivel = Decimal("0") if atual is None else atual.quantidade
-        if disponivel < compra.sobra:
+        if disponivel < compra.sobra or estado.lote_em_uso(
+            con, compra.id, compra.ingrediente, compra.base
+        ):
             dependentes = estado.pratos_dependentes_de_extra(con, compra.ingrediente, compra.base, prato_id)
             motivo_dep = ", ".join(dependentes) if dependentes else "outro prato aceito"
             return {
@@ -625,10 +646,12 @@ def definir_preco(
 
     prec = calcular_cmv_e_precos(prato.custo_total_exato, prato.porcoes_efetivas)
     preco_val, taxa, lucro, margem = avaliar_preco_escolhido(prec.cmv_por_porcao_exato, preco_dec)
+    eh_prejuizo = preco_val < prec.minimo.preco
+    prej_exato = prejuizo_por_porcao_exato(prec.cmv_por_porcao_exato, preco_val)
+    prejuizo_fmt = em_reais(centavos_para_cima(prej_exato)) if eh_prejuizo else ""
     margem_pct = f"{numero(margem * Decimal('100'), casas=1)}%"
 
-    if preco_val < prec.minimo.preco and not confirmar_prejuizo:
-        prejuizo = em_reais(abs(lucro))
+    if eh_prejuizo and not confirmar_prejuizo:
         return {
             "situacao": "preco_abaixo_do_minimo",
             "prato": prato.nome,
@@ -636,10 +659,10 @@ def definir_preco(
             "preco_minimo": em_reais(prec.minimo.preco),
             "custo_por_porcao": em_reais(prec.cmv_por_porcao_exato),
             CHAVE_TAXA_DELIVERY: em_reais(taxa),
-            "prejuizo_por_porcao": prejuizo,
+            "prejuizo_por_porcao": prejuizo_fmt,
             "falta_perguntar": (
                 f"se ela realmente quer vender {prato.nome} por {em_reais(preco_val)}, "
-                f"tendo prejuízo de {prejuizo} por porção (abaixo do mínimo de {em_reais(prec.minimo.preco)})"
+                f"tendo prejuízo de {prejuizo_fmt} por porção (abaixo do mínimo de {em_reais(prec.minimo.preco)})"
             ),
         }
 
@@ -653,11 +676,11 @@ def definir_preco(
         "margem_liquida": margem_pct,
         "aviso_custos_fora": _AVISO_CUSTOS_FORA,
     }
-    if lucro < 0:
-        resposta["prejuizo_por_porcao"] = em_reais(abs(lucro))
+    if eh_prejuizo:
+        resposta["prejuizo_por_porcao"] = prejuizo_fmt
         resposta["aviso"] = (
             f"Preço abaixo do mínimo ({em_reais(prec.minimo.preco)}) confirmado por ela. "
-            f"Prejuízo de {em_reais(abs(lucro))} por porção."
+            f"Prejuízo de {prejuizo_fmt} por porção."
         )
     else:
         resposta["lucro"] = em_reais(lucro)
@@ -690,8 +713,9 @@ def consultar_cardapio(banco: str | Path) -> dict[str, Any]:
             item_prato["preco_definido"] = em_reais(preco_val)
             item_prato[CHAVE_TAXA_DELIVERY] = em_reais(taxa)
             item_prato["margem_liquida"] = f"{numero(margem * Decimal('100'), casas=1)}%"
-            if lucro < 0:
-                item_prato["prejuizo_por_porcao"] = em_reais(abs(lucro))
+            if preco_val < prec.minimo.preco:
+                prej_exato = prejuizo_por_porcao_exato(prec.cmv_por_porcao_exato, preco_val)
+                item_prato["prejuizo_por_porcao"] = em_reais(centavos_para_cima(prej_exato))
             else:
                 item_prato["lucro"] = em_reais(lucro)
         else:

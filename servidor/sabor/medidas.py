@@ -11,7 +11,7 @@ from decimal import Decimal
 import re
 
 from sabor.dinheiro import numero
-from sabor.formatacao import remover_acentos
+from sabor.formatacao import mesma_palavra, remover_acentos
 from sabor.unidades import GRAMA, MILILITRO, UNIDADE, ErroUnidade, interpretar_unidade
 
 
@@ -125,6 +125,7 @@ _DENSIDADES_G_POR_ML: tuple[tuple[str, Decimal], ...] = (
     ("margarina", Decimal("1.0")),
     ("arroz", Decimal("0.85")),
     ("feijao", Decimal("0.75")),
+    ("feijoes", Decimal("0.75")),
     ("leite ninho", Decimal("0.5")),
     ("leite em po", Decimal("0.5")),
     ("queijo", Decimal("0.4")),
@@ -156,8 +157,16 @@ _DENSIDADES_ORDENADAS: tuple[tuple[str, Decimal], ...] = tuple(
 
 
 def _contem_termo(texto_norm: str, termo: str) -> bool:
-    """Casamento por fronteira de palavra para evitar colisões como 'sal' em 'salsinha'."""
-    return re.search(rf"(?:^|\s){re.escape(termo)}(?:\s|$)", texto_norm) is not None
+    """Casamento por palavras inteiras com plural regular (sem colisão 'sal' em 'salsinha')."""
+    palavras_txt = texto_norm.split()
+    palavras_termo = termo.split()
+    n = len(palavras_termo)
+    if n == 0 or len(palavras_txt) < n:
+        return False
+    return any(
+        all(mesma_palavra(a, b) for a, b in zip(palavras_txt[i : i + n], palavras_termo))
+        for i in range(len(palavras_txt) - n + 1)
+    )
 
 
 def eh_a_gosto(unidade: str) -> bool:
@@ -172,7 +181,7 @@ def _eh_liquido(ingrediente_norm: str) -> bool:
         return True
     if _contem_termo(ingrediente_norm, "leite"):
         bloqueadores = ("po", "ninho", "condensado", "creme", "doce")
-        if not any(b in ingrediente_norm.split() for b in bloqueadores):
+        if not any(mesma_palavra(b, w) for b in bloqueadores for w in ingrediente_norm.split()):
             return True
     return False
 

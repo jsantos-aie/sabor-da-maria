@@ -296,6 +296,41 @@ def _consultar_custo_extra(extra: EstoqueExtra, quantidade: object, unidade: str
     return resposta
 
 
+def _resolver_multiplos_extras(
+    ingrediente: str,
+    extras_achados: list[EstoqueExtra],
+    quantidade: object,
+    unidade: str,
+) -> dict[str, Any]:
+    nomes_distintos = list(dict.fromkeys(extra.ingrediente for extra in extras_achados))
+    if len(nomes_distintos) > 1:
+        return {
+            "situacao": Situacao.AMBIGUO.value,
+            "motivo": f"{ingrediente!r} pode ser mais de um item do estoque extra.",
+            "candidatos": nomes_distintos,
+            "falta_perguntar": f"qual destes ela quer dizer: {', '.join(nomes_distintos)}",
+        }
+    try:
+        qtd_dec = para_decimal(quantidade)
+    except ValueError:
+        return erro_no_pedido(f"A quantidade precisa ser um número, e veio {quantidade!r}.")
+    try:
+        resolvida = resolver_unidade_ou_medida(
+            unidade, qtd_dec, ingrediente=nomes_distintos[0], base_alvo=None, onde="no pedido"
+        )
+    except ErroMedida as erro:
+        return erro_no_pedido(str(erro))
+    por_base = {extra.base: extra for extra in extras_achados}
+    if resolvida.base in por_base:
+        return _consultar_custo_extra(por_base[resolvida.base], quantidade, unidade)
+    bases = ", ".join(sorted(por_base))
+    return {
+        "situacao": Situacao.SEM_CUSTO_NESSA_UNIDADE.value,
+        "ingrediente": nomes_distintos[0],
+        "motivo": f"{nomes_distintos[0]} está no estoque extra em {bases}, não em {resolvida.base}.",
+    }
+
+
 def _consultar_custo_despensa(
     despensa: Despensa,
     ingrediente: str,
@@ -403,6 +438,8 @@ def consultar(
         extras_achados = _buscar_extras(extras, ingrediente)
         if len(extras_achados) == 1:
             return _consultar_custo_extra(extras_achados[0], quantidade, unidade)
+        if len(extras_achados) > 1:
+            return _resolver_multiplos_extras(ingrediente, extras_achados, quantidade, unidade)
 
     reservado = Decimal("0")
     frase_peso: str | None = None

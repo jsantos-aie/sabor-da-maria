@@ -8,18 +8,22 @@ from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 _CENTAVO = Decimal("0.01")
 
 
+def _sem_zero_negativo(valor: Decimal, normalizado: Decimal) -> Decimal:
+    return normalizado if valor == 0 else valor
+
+
 def centavos(valor: Decimal) -> Decimal:
     """Arredonda para centavos, com meio centavo para cima (como ela faria na calculadora)."""
     if not isinstance(valor, Decimal):
         raise TypeError(f"dinheiro precisa ser Decimal, e veio {type(valor).__name__}")
-    return valor.quantize(_CENTAVO, rounding=ROUND_HALF_UP)
+    return _sem_zero_negativo(valor.quantize(_CENTAVO, rounding=ROUND_HALF_UP), Decimal("0.00"))
 
 
 def centavos_para_cima(valor: Decimal) -> Decimal:
     """Arredonda para centavos sempre para cima (R9: preço mínimo nunca abaixo do custo)."""
     if not isinstance(valor, Decimal):
         raise TypeError(f"dinheiro precisa ser Decimal, e veio {type(valor).__name__}")
-    return valor.quantize(_CENTAVO, rounding=ROUND_CEILING)
+    return _sem_zero_negativo(valor.quantize(_CENTAVO, rounding=ROUND_CEILING), Decimal("0.00"))
 
 
 def em_reais(valor: Decimal) -> str:
@@ -31,7 +35,8 @@ def em_reais(valor: Decimal) -> str:
 def numero(valor: Decimal, casas: int = 6) -> str:
     """Escreve um número com vírgula, sem zeros sobrando: 0.014000 vira "0,014"."""
     limite = Decimal(1).scaleb(-casas)
-    texto = f"{valor.quantize(limite, rounding=ROUND_HALF_UP):f}"
+    arredondado = _sem_zero_negativo(valor.quantize(limite, rounding=ROUND_HALF_UP), Decimal("0"))
+    texto = f"{arredondado:f}"
     if "." in texto:
         texto = texto.rstrip("0").rstrip(".")
     return texto.replace(".", ",")

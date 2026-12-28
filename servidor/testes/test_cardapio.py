@@ -700,3 +700,137 @@ def test_desfazer_segunda_compra_restaura_custo_exato_da_sobra_e_cmv_seguinte(tm
     assert p_c["situacao"] == "aceito"
     assert p_c["custo_total_receita"] == "R$ 6,00"
     assert p_c["custo_por_porcao"] == "R$ 3,00"
+
+
+def test_desfazer_prato_a_e_bloqueado_quando_prato_b_depende_do_lote_e_comprou_pacote_proprio(tmp_path):
+    banco = tmp_path / "sabor.db"
+    _preparar_fogao(banco)
+
+    # Prato A: compra 500 g por R$ 10,00 (0,02/g), usa 300 g, deixa sobra de 200 g @ 0,02/g.
+    p_a = aceitar_prato(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Prato A",
+        porcoes_receita=2,
+        ingredientes=[{"ingrediente": "creme de leite", "quantidade": 300, "unidade": "g"}],
+        exigencias=["fogão"],
+        compras=[
+            {
+                "ingrediente": "creme de leite",
+                "quantidade_pacote": 500,
+                "unidade": "g",
+                "preco_pacote": 10.00,
+            }
+        ],
+    )
+    assert p_a["situacao"] == "aceito"
+
+    # Prato B: precisa de 300 g -> consome os 200 g de A + compra 500 g @ 0,04/g (sobra 400 g).
+    p_b = aceitar_prato(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Prato B",
+        porcoes_receita=2,
+        ingredientes=[{"ingrediente": "creme de leite", "quantidade": 300, "unidade": "g"}],
+        exigencias=["fogão"],
+        compras=[
+            {
+                "ingrediente": "creme de leite",
+                "quantidade_pacote": 500,
+                "unidade": "g",
+                "preco_pacote": 20.00,
+            }
+        ],
+    )
+    assert p_b["situacao"] == "aceito"
+
+    # Desfazer A agora precisa ser bloqueado porque B reservou o lote FIFO de A.
+    bloqueio = desfazer_prato(banco, "Prato A", ja_comprou=False)
+    assert bloqueio["situacao"] == "impedido_por_dependencia"
+    assert "Prato B" in bloqueio["motivo"]
+
+    # Desfazer B primeiro é permitido e restaura intacta a sobra de A (200 g @ 0,02/g).
+    desf_b = desfazer_prato(banco, "Prato B", ja_comprou=False)
+    assert desf_b["situacao"] == "desfeito"
+    extra = Estado(banco).estoque_extra_disponivel()[("creme de leite", "g")]
+    assert extra.quantidade == Decimal("200")
+    assert extra.custo_unitario == Decimal("0.02")
+
+
+def test_definir_preco_com_prejuizo_menor_que_um_centavo_nao_exibe_zero_negativo(tmp_path):
+    from sabor.cardapio import consultar_cardapio
+
+    banco = tmp_path / "sabor.db"
+    _preparar_fogao(banco)
+    # 2 porções custando 18,02 -> CMV = 9,01; preço mínimo (ROUND_CEILING) = 10,02.
+    aceitar_prato(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Prato Preciso",
+        porcoes_receita=2,
+        ingredientes=[{"ingrediente": "creme de leite", "quantidade": 100, "unidade": "g"}],
+        exigencias=["fogão"],
+        compras=[
+            {
+                "ingrediente": "creme de leite",
+                "quantidade_pacote": 100,
+                "unidade": "g",
+                "preco_pacote": 18.02,
+            }
+        ],
+    )
+
+    recusado = definir_preco(banco, "Prato Preciso", 10.01, confirmar_prejuizo=False)
+    assert recusado["situacao"] == "preco_abaixo_do_minimo"
+    assert recusado["prejuizo_por_porcao"] == "R$ 0,01"
+    assert "R$ 0,00" not in recusado["falta_perguntar"]
+    assert not _tem_numero(recusado)
+
+    confirmado = definir_preco(banco, "Prato Preciso", 10.01, confirmar_prejuizo=True)
+    assert confirmado["situacao"] == "definido"
+    assert confirmado["prejuizo_por_porcao"] == "R$ 0,01"
+    assert "aviso" in confirmado
+    assert "lucro" not in confirmado
+    assert confirmado["margem_liquida"] == "0%"
+    assert not _tem_numero(confirmado)
+
+    cardapio = consultar_cardapio(banco)
+    prato = cardapio["pratos_aceitos"][0]
+    assert prato["prejuizo_por_porcao"] == "R$ 0,01"
+    assert "lucro" not in prato
+    assert prato["margem_liquida"] == "0%"
+    assert not _tem_numero(cardapio)
+
+
+def test_aceitar_prato_recusa_compras_duplicadas_ou_nao_solicitadas(tmp_path):
+    banco = tmp_path / "sabor.db"
+    _preparar_fogao(banco)
+
+    duplicada = aceitar_prato(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Creme duplo",
+        porcoes_receita=2,
+        ingredientes=[{"ingrediente": "creme de leite", "quantidade": 200, "unidade": "g"}],
+        exigencias=["fogão"],
+        compras=[
+            {"ingrediente": "creme de leite", "quantidade_pacote": 500, "unidade": "g", "preco_pacote": 10.0},
+            {"ingrediente": "Creme de Leite", "quantidade_pacote": 500, "unidade": "g", "preco_pacote": 15.0},
+        ],
+    )
+    assert duplicada["situacao"] == "erro_no_pedido"
+    assert not _tem_numero(duplicada)
+
+    nao_solicitada = aceitar_prato(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Batata simples",
+        porcoes_receita=2,
+        ingredientes=[{"ingrediente": "batata", "quantidade": 500, "unidade": "g"}],
+        exigencias=["fogão"],
+        compras=[
+            {"ingrediente": "trufa magica", "quantidade_pacote": 100, "unidade": "g", "preco_pacote": 50.0},
+        ],
+    )
+    assert nao_solicitada["situacao"] == "erro_no_pedido"
+    assert not _tem_numero(nao_solicitada)

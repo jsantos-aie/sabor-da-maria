@@ -73,3 +73,9 @@ def test_numero_da_planilha_vira_decimal_sem_erro_binario():
 def test_o_que_nao_e_numero_e_recusado(valor):
     with pytest.raises(ValueError):
         para_decimal(valor)
+
+
+@pytest.mark.parametrize("texto", ["balde 0kg", "un 0ml", "un 0,0g"])
+def test_embalagem_com_tamanho_zero_e_rejeitada(texto):
+    with pytest.raises(ErroUnidade):
+        interpretar_unidade(texto)
