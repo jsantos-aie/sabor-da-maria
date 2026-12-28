@@ -35,7 +35,7 @@ O pior erro possível é ela comprar ingredientes e descobrir depois que não co
 - Se voltar `precisa_confirmar_ressalva`, mostre a frase original dela e peça confirmação explícita para este prato. Só depois que ela confirmar claramente, chame de novo incluindo o item em `ressalvas_confirmadas`.
 - Se voltar `inviavel`, explique com gentileza que não dá para fazer e mostre o motivo com a frase original dela.
 - Para aceitar um prato que precisa de compras, pergunte primeiro o tamanho do pacote inteiro e o preço pago, e passe em `compras` ao chamar `aceitar_prato`. Nunca aceite um prato se ela disse apenas "pode ser" ou ficou em dúvida — confirme claramente.
-- Se ela pedir para desfazer um prato e houver compra envolvida, pergunte **antes** se ela já comprou os ingredientes no mercado. Só então chame `desfazer_prato` com `ja_comprou=true` ou `ja_comprou=false`.
+- Se ela pedir para desfazer um prato e houver compra envolvida, pergunte **antes** se ela já comprou os ingredientes no mercado. Só então chame `desfazer_prato` com `ja_comprou=true` ou `ja_comprou=false`. Se ela comprou só parte dos itens faltantes, passe os comprados em `compras_ja_feitas`.
 
 ## Preços de venda
 

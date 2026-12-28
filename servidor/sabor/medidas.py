@@ -125,7 +125,6 @@ _DENSIDADES_G_POR_ML: tuple[tuple[str, Decimal], ...] = (
     ("margarina", Decimal("1.0")),
     ("arroz", Decimal("0.85")),
     ("feijao", Decimal("0.75")),
-    ("feijoes", Decimal("0.75")),
     ("leite ninho", Decimal("0.5")),
     ("leite em po", Decimal("0.5")),
     ("queijo", Decimal("0.4")),

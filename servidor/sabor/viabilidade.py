@@ -9,6 +9,7 @@ Regras do PRD que moram aqui:
 As funções públicas de resposta devolvem apenas texto pronto — zero números crus (int/float).
 """
 
+import re
 import sqlite3
 from dataclasses import dataclass
 from decimal import Decimal
@@ -31,7 +32,9 @@ from sabor.formatacao import (
     erro_na_planilha,
     erro_no_pedido,
     formatar_quantidade,
+    mesma_palavra,
     origem_porcoes,
+    remover_acentos,
 )
 from sabor.medidas import ConversaoCaseira, ErroMedida, eh_a_gosto, resolver_unidade_ou_medida
 from sabor.unidades import GRAMA, MILILITRO, UNIDADE, ErroUnidade, interpretar_unidade, para_decimal
@@ -114,7 +117,45 @@ def _inteiro_positivo(valor: object, nome_campo: str) -> Decimal:
     return dec
 
 
-def _limpar_exigencias(exigencias: list[str]) -> list[tuple[str, str]]:
+_PISTAS_SIMPLES_EXIGENCIAS: tuple[tuple[tuple[str, ...], str, str], ...] = (
+    (("forno", "assado", "assada", "gratinado", "gratinada", "lasanha", "sufle"), "forno", "forno"),
+    (("pressao",), "panela de pressão", "pressao"),
+    (("airfryer",), "air fryer", "air fryer"),
+    (("frito", "frita", "milanesa", "empanado", "empanada"), "fritura", "fritura"),
+    (("liquidificador",), "liquidificador", "liquidificador"),
+)
+
+
+def _inferir_exigencias_do_nome(nome_prato: str) -> list[tuple[str, str]]:
+    """Rede de segurança determinística: extrai exigências inequívocas do nome do prato.
+
+    Respeita negações explícitas em qualquer posição do nome (ex.: 'Lasanha ... sem forno').
+    """
+    palavras = re.findall(r"[a-z0-9]+", remover_acentos(nome_prato).lower())
+    inferidas: list[tuple[str, str]] = []
+    vistas: set[str] = set()
+    negadas: set[str] = set()
+
+    def _registrar_pista(rotulo: str, raiz: str, *, negada: bool) -> None:
+        if negada:
+            negadas.add(raiz)
+            return
+        if raiz not in vistas:
+            vistas.add(raiz)
+            inferidas.append((raiz, rotulo))
+
+    for i, palavra in enumerate(palavras):
+        negada = i > 0 and palavras[i - 1] in ("sem", "nao")
+        if palavra == "air" and i + 1 < len(palavras) and palavras[i + 1] == "fryer":
+            _registrar_pista("air fryer", "air fryer", negada=negada)
+            continue
+        for pistas, rotulo, raiz in _PISTAS_SIMPLES_EXIGENCIAS:
+            if any(mesma_palavra(palavra, p) for p in pistas):
+                _registrar_pista(rotulo, raiz, negada=negada)
+    return [(raiz, rotulo) for raiz, rotulo in inferidas if raiz not in negadas]
+
+
+def _limpar_exigencias(exigencias: list[str], nome_prato: str = "") -> list[tuple[str, str]]:
     exigencias_limpas: list[tuple[str, str]] = []
     vistas: set[str] = set()
     for exig in exigencias or []:
@@ -130,6 +171,12 @@ def _limpar_exigencias(exigencias: list[str]) -> list[tuple[str, str]]:
             "Informe a lista de exigências da receita (equipamentos, técnicas e condições de operação). "
             "Sem conferir as exigências, o prato não pode ser avaliado."
         )
+    if nome_prato:
+        for raiz, rotulo in _inferir_exigencias_do_nome(nome_prato):
+            if not any(raiz in chave_existente for chave_existente in vistas):
+                chave_inf = normalizar_chave(rotulo)
+                vistas.add(chave_inf)
+                exigencias_limpas.append((chave_inf, rotulo))
     return exigencias_limpas
 
 
@@ -551,7 +598,7 @@ def analisar_receita(
     if not ingredientes:
         raise ErroPedido("Informe a lista de ingredientes da receita.")
 
-    exigencias_limpas = _limpar_exigencias(exigencias)
+    exigencias_limpas = _limpar_exigencias(exigencias, prato)
     despensa_obj = carregar(planilha) if despensa is None else despensa
     estado_obj = Estado(banco) if estado is None else estado
     reservas = estado_obj.reservas_ativas_despensa(con) if reservas_por_item is None else reservas_por_item

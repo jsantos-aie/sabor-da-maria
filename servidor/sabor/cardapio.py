@@ -20,7 +20,14 @@ from typing import Any
 from sabor.despensa import Despensa, ErroPlanilha, carregar
 from sabor.dinheiro import centavos, centavos_para_cima, em_reais, em_reais_exato, numero
 from sabor.estado import Categoria, CompraPrato, Estado, normalizar_chave
-from sabor.formatacao import erro_na_planilha, erro_no_pedido, formatar_quantidade, origem_porcoes
+from sabor.formatacao import (
+    erro_na_planilha,
+    erro_no_pedido,
+    formatar_quantidade,
+    mesma_palavra,
+    origem_porcoes,
+    palavras_busca,
+)
 from sabor.precos import (
     CHAVE_TAXA_DELIVERY,
     avaliar_preco_escolhido,
@@ -491,12 +498,50 @@ def aceitar_prato(
     return _formatar_prato_aceito(analise, compras_validadas, custo_compras, saldo_restante, custo_total_exato)
 
 
+def _particionar_compras_ao_desfazer(
+    compras: tuple[CompraPrato, ...],
+    ja_comprou: bool,
+    compras_ja_feitas: list[str] | tuple[str, ...] | None,
+) -> tuple[tuple[CompraPrato, ...], tuple[CompraPrato, ...]]:
+    """Divide compras em (a_efetivar, a_reverter), aceitando lista parcial por ingrediente."""
+    itens_informados = [str(item).strip() for item in (compras_ja_feitas or []) if str(item).strip()]
+    if not itens_informados:
+        return (compras, ()) if ja_comprou else ((), compras)
+    if not compras:
+        raise ErroPedido("Este prato não possui compras complementares registradas.")
+
+    efetivar_ids: set[int] = set()
+    for nome in itens_informados:
+        chave = normalizar_chave(nome)
+        exatas = [c for c in compras if normalizar_chave(c.ingrediente) == chave]
+        if len(exatas) == 1:
+            efetivar_ids.add(exatas[0].id)
+            continue
+        pedido = palavras_busca(nome)
+        candidatas = [
+            c
+            for c in compras
+            if pedido and all(any(mesma_palavra(p, q) for q in palavras_busca(c.ingrediente)) for p in pedido)
+        ]
+        if not candidatas:
+            raise ErroPedido(f"{nome!r} não está entre as compras deste prato.")
+        if len(candidatas) > 1:
+            nomes = ", ".join(c.ingrediente for c in candidatas)
+            raise ErroPedido(f"{nome!r} é ambíguo entre as compras deste prato: {nomes}.")
+        efetivar_ids.add(candidatas[0].id)
+
+    a_efetivar = tuple(c for c in compras if c.id in efetivar_ids)
+    a_reverter = tuple(c for c in compras if c.id not in efetivar_ids)
+    return a_efetivar, a_reverter
+
+
 def desfazer_prato(
     banco: str | Path,
     nome_prato: str,
     ja_comprou: bool = False,
+    compras_ja_feitas: list[str] | tuple[str, ...] | None = None,
 ) -> dict[str, Any]:
-    """Desfaz um prato aceito. Se `ja_comprou=True`, o gasto fica e o pacote vai ao estoque extra."""
+    """Desfaz um prato aceito. Aceita `ja_comprou` (tudo/nada) ou `compras_ja_feitas` (parcial)."""
     prato_nome = (nome_prato or "").strip()
     if not prato_nome:
         return erro_no_pedido("Informe o nome do prato a desfazer.")
@@ -512,18 +557,32 @@ def desfazer_prato(
 
         reservas = estado.reservas_do_prato(con, prato.id)
         compras = estado.compras_do_prato(con, prato.id)
-        if not ja_comprou:
-            bloqueio = _reverter_compras(estado, con, prato.id, prato.nome, compras)
+        try:
+            a_efetivar, a_reverter = _particionar_compras_ao_desfazer(
+                compras, ja_comprou, compras_ja_feitas
+            )
+        except ErroPedido as erro:
+            return erro_no_pedido(str(erro))
+
+        # Verifica e reverte primeiro para nunca mutar efetivações se houver dependência.
+        if a_reverter:
+            bloqueio = _reverter_compras(estado, con, prato.id, prato.nome, a_reverter)
             if bloqueio is not None:
                 return bloqueio
-            adicionado: list[dict[str, str]] = []
-        else:
-            adicionado = _efetivar_compras(estado, con, prato.nome, compras)
+        adicionado = _efetivar_compras(estado, con, prato.nome, a_efetivar) if a_efetivar else []
 
         estado.marcar_prato_desfeito(con, prato.id)
         saldo_atual = estado.saldo_disponivel(con)
 
-    ja_comprou_txt = "nao_se_aplica" if not compras else ("sim" if ja_comprou else "nao")
+    if not compras:
+        ja_comprou_txt = "nao_se_aplica"
+    elif a_efetivar and a_reverter:
+        ja_comprou_txt = "parcial"
+    elif a_efetivar:
+        ja_comprou_txt = "sim"
+    else:
+        ja_comprou_txt = "nao"
+
     resposta: dict[str, Any] = {
         "situacao": "desfeito",
         "prato": prato.nome,
@@ -536,6 +595,14 @@ def desfazer_prato(
     }
     if adicionado:
         resposta["adicionado_a_despensa"] = adicionado
+    if ja_comprou_txt == "parcial":
+        resposta["compras_estornadas"] = [
+            {
+                "ingrediente": c.ingrediente,
+                "quantidade": formatar_quantidade(c.quantidade_pacote, c.base),
+            }
+            for c in a_reverter
+        ]
     return resposta
 
 

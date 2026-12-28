@@ -834,3 +834,66 @@ def test_aceitar_prato_recusa_compras_duplicadas_ou_nao_solicitadas(tmp_path):
     )
     assert nao_solicitada["situacao"] == "erro_no_pedido"
     assert not _tem_numero(nao_solicitada)
+
+
+def test_desfazer_prato_com_compras_parciais_efetiva_compradas_e_estorna_restantes(tmp_path):
+    banco = tmp_path / "sabor.db"
+    _preparar_fogao(banco)
+
+    # Prato exige 2 compras: creme de leite (R$ 10,00) + cogumelo (R$ 12,00) -> saldo R$ 58,00.
+    p1 = aceitar_prato(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Frango ao molho funghi",
+        porcoes_receita=4,
+        ingredientes=[
+            {"ingrediente": "creme de leite", "quantidade": 200, "unidade": "g"},
+            {"ingrediente": "cogumelo", "quantidade": 100, "unidade": "g"},
+        ],
+        exigencias=["fogão"],
+        compras=[
+            {"ingrediente": "creme de leite", "quantidade_pacote": 500, "unidade": "g", "preco_pacote": 10.0},
+            {"ingrediente": "cogumelo", "quantidade_pacote": 200, "unidade": "g", "preco_pacote": 12.0},
+        ],
+    )
+    assert p1["situacao"] == "aceito"
+    assert p1["saldo_restante"] == "R$ 58,00"
+
+    # Item inexistente em compras_ja_feitas -> erro_no_pedido sem mutar o banco.
+    invalido = desfazer_prato(banco, "Frango ao molho funghi", compras_ja_feitas=["trufa"])
+    assert invalido["situacao"] == "erro_no_pedido"
+    assert Estado(banco).buscar_prato_aceito("Frango ao molho funghi") is not None
+
+    # Prato 2 consome parte da sobra de cogumelo (100 g): tentar estornar cogumelo precisa bloquear sem mutar nada.
+    p2 = aceitar_prato(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Risoto funghi",
+        porcoes_receita=2,
+        ingredientes=[{"ingrediente": "cogumelo", "quantidade": 100, "unidade": "g"}],
+        exigencias=["fogão"],
+    )
+    assert p2["situacao"] == "aceito"
+
+    bloqueio = desfazer_prato(banco, "Frango ao molho funghi", compras_ja_feitas=["creme de leite"])
+    assert bloqueio["situacao"] == "impedido_por_dependencia"
+    assert "Risoto funghi" in bloqueio["motivo"]
+    # Garante atomicidade: creme de leite não pode ter sido efetivado no bloqueio.
+    assert Estado(banco).estoque_extra_disponivel()[("creme de leite", "g")].quantidade == Decimal("300")
+
+    # Desfaz Prato 2 primeiro, depois desfaz Prato 1 parcialmente (só comprou creme de leite).
+    assert desfazer_prato(banco, "Risoto funghi", ja_comprou=False)["situacao"] == "desfeito"
+
+    parcial = desfazer_prato(banco, "Frango ao molho funghi", compras_ja_feitas=["creme de leite"])
+    assert parcial["situacao"] == "desfeito"
+    assert parcial["ja_comprou"] == "parcial"
+    assert parcial["saldo_disponivel"] == "R$ 70,00"
+    assert parcial["adicionado_a_despensa"] == [{"ingrediente": "creme de leite", "quantidade": "500 g"}]
+    assert parcial["compras_estornadas"] == [{"ingrediente": "cogumelo", "quantidade": "200 g"}]
+    assert not _tem_numero(parcial)
+
+    extras = Estado(banco).estoque_extra_disponivel()
+    assert ("creme de leite", "g") in extras
+    assert extras[("creme de leite", "g")].quantidade == Decimal("500")
+    assert extras[("creme de leite", "g")].custo_unitario == Decimal("0.02")
+    assert ("cogumelo", "g") not in extras

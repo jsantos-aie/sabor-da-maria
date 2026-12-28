@@ -333,3 +333,37 @@ def test_orcamento_por_variavel_de_ambiente_pelo_protocolo(tmp_path):
 def test_soul_nao_tem_valores_financeiros_hardcoded():
     soul = (SERVIDOR.parent / "SOUL.md").read_text(encoding="utf-8")
     assert "R$" not in soul
+
+
+def test_desfazer_parcial_pelo_protocolo_mcp(tmp_path):
+    banco = str(tmp_path / "sabor.db")
+    _chamar(
+        "registrar_resposta",
+        {"categoria": "equipamento", "item": "fogão", "status": "sim", "frase_original": "Tenho fogão."},
+        SABOR_BANCO=banco,
+    )
+    _chamar(
+        "aceitar_prato",
+        {
+            "nome_prato": "Molho especial",
+            "porcoes_receita": 2,
+            "ingredientes": [
+                {"ingrediente": "creme de leite", "quantidade": 200, "unidade": "g"},
+                {"ingrediente": "cogumelo", "quantidade": 100, "unidade": "g"},
+            ],
+            "exigencias": ["fogão"],
+            "compras": [
+                {"ingrediente": "creme de leite", "quantidade_pacote": 500, "unidade": "g", "preco_pacote": 10.0},
+                {"ingrediente": "cogumelo", "quantidade_pacote": 200, "unidade": "g", "preco_pacote": 12.0},
+            ],
+        },
+        SABOR_BANCO=banco,
+    )
+    desfeito = _chamar(
+        "desfazer_prato",
+        {"nome_prato": "Molho especial", "compras_ja_feitas": ["creme de leite"]},
+        SABOR_BANCO=banco,
+    )
+    assert desfeito["situacao"] == "desfeito"
+    assert desfeito["ja_comprou"] == "parcial"
+    assert desfeito["saldo_disponivel"] == "R$ 70,00"

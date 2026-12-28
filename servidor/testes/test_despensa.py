@@ -205,6 +205,40 @@ def test_item_repetido_diferindo_por_maiuscula_ou_acento_e_erro(criar_planilha):
         carregar(caminho_acento)
 
 
+def test_busca_reconhece_plurais_irregulares_em_portugues(criar_planilha):
+    caminho = criar_planilha(
+        estoque=[
+            ("Limão", 1, "kg"),
+            ("Pão francês", 10, "un"),
+            ("Atum", 500, "g"),
+            ("Sal refinado", 1, "kg"),
+            ("Pastel", 10, "un"),
+            ("Feijão carioca", 1, "kg"),
+            ("Salsinha", 100, "g"),
+            ("Pimentão", 500, "g"),
+        ],
+        precos=[
+            ("Limão", 1, "kg", 8.0),
+            ("Pão francês", 10, "un", 10.0),
+            ("Atum", 500, "g", 25.0),
+            ("Sal refinado", 1, "kg", 4.0),
+            ("Pastel", 10, "un", 15.0),
+            ("Feijão carioca", 1, "kg", 9.0),
+            ("Salsinha", 100, "g", 5.0),
+            ("Pimentão", 500, "g", 7.0),
+        ],
+    )
+    d = carregar(caminho)
+    assert [i.nome for i in d.procurar("limões")] == ["Limão"]
+    assert [i.nome for i in d.procurar("pães")] == ["Pão francês"]
+    assert [i.nome for i in d.procurar("atuns")] == ["Atum"]
+    assert [i.nome for i in d.procurar("sais")] == ["Sal refinado"]
+    assert [i.nome for i in d.procurar("pastéis")] == ["Pastel"]
+    assert [i.nome for i in d.procurar("feijões")] == ["Feijão carioca"]
+    assert [i.nome for i in d.procurar("sal")] == ["Sal refinado"]
+    assert d.procurar("pimenta") == ()
+
+
 def test_aba_faltando_e_erro(tmp_path):
     from openpyxl import Workbook
 

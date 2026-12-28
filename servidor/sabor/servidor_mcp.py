@@ -305,13 +305,25 @@ def desfazer_prato(
     ja_comprou: Annotated[
         bool,
         Field(
-            description="True se ela JÁ comprou os ingredientes faltantes (dinheiro não volta e pacote "
-            "inteiro entra no estoque extra). False se ainda não comprou."
+            description="True se ela JÁ comprou TODOS os ingredientes faltantes (dinheiro não volta e pacotes "
+            "entram no estoque extra). False se ainda não comprou."
         ),
     ] = False,
+    compras_ja_feitas: Annotated[
+        tuple[str, ...],
+        Field(
+            description="Use apenas se ela comprou PARTE dos itens faltantes: liste os ingredientes já "
+            "comprados; os demais serão estornados. Se informou tudo ou nada, deixe vazio."
+        ),
+    ] = (),
 ) -> dict[str, Any]:
-    """Desfaz um prato aceito, devolvendo estoque reservado (e saldo, se ainda não comprou)."""
-    return _desfazer_prato(caminho_do_banco(), nome_prato, ja_comprou)
+    """Desfaz um prato aceito, devolvendo estoque reservado (e saldo dos itens ainda não comprados)."""
+    return _desfazer_prato(
+        caminho_do_banco(),
+        nome_prato,
+        ja_comprou,
+        list(compras_ja_feitas) if compras_ja_feitas else None,
+    )
 
 
 @servidor.tool()

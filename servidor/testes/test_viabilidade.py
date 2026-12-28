@@ -585,3 +585,77 @@ def test_registrar_resposta_rastreia_mudanca_de_status(tmp_path):
     repetiu = registrar_resposta_cozinha(banco, "equipamento", "forno", "sim", "Tenho forno mesmo.")
     assert "status_anterior" not in repetiu
     assert "frase_anterior" not in repetiu
+
+
+def test_avaliar_receita_infere_exigencias_inequivocas_do_nome_do_prato(tmp_path):
+    banco = tmp_path / "sabor.db"
+    registrar_resposta_cozinha(banco, "equipamento", "fogão", "sim", "Tenho fogão.")
+    registrar_resposta_cozinha(banco, "equipamento", "panela", "sim", "Tenho panela.")
+    registrar_resposta_cozinha(banco, "equipamento", "frigideira", "sim", "Tenho frigideira.")
+    registrar_resposta_cozinha(banco, "operacao", "energia", "sim", "Tenho energia.")
+
+    # Lasanha sem listar forno -> cobra forno mesmo assim.
+    lasanha = avaliar_receita(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Lasanha de carne",
+        porcoes_receita=4,
+        ingredientes=[{"ingrediente": "carne moída", "quantidade": 500, "unidade": "g"}],
+        exigencias=["panela"],
+    )
+    assert lasanha["situacao"] == "falta_informacao"
+    assert "forno" in lasanha["exigencias_nao_perguntadas"]
+
+    # Outras pistas inequívocas.
+    for nome, base_exig, esperada in (
+        ("Frango assado com batata", ["fogão"], "forno"),
+        ("Carne na pressão", ["fogão"], "panela de pressão"),
+        ("Batata na air fryer", ["energia"], "air fryer"),
+        ("Frango à milanesa", ["fogão"], "fritura"),
+    ):
+        resp = avaliar_receita(
+            PLANILHA_REAL,
+            banco,
+            nome_prato=nome,
+            porcoes_receita=4,
+            ingredientes=[{"ingrediente": "batata", "quantidade": 500, "unidade": "g"}],
+            exigencias=base_exig,
+        )
+        assert resp["situacao"] == "falta_informacao", nome
+        assert esperada in resp["exigencias_nao_perguntadas"], (nome, resp)
+
+    # Negação explícita no nome ("sem forno") não injeta forno.
+    sem_forno = avaliar_receita(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Lasanha de frigideira sem forno",
+        porcoes_receita=4,
+        ingredientes=[{"ingrediente": "carne moída", "quantidade": 500, "unidade": "g"}],
+        exigencias=["fogão", "frigideira"],
+    )
+    assert sem_forno["situacao"] == "viavel"
+
+    # Quando o modelo já passou qualificador ("forno elétrico"), não duplica "forno".
+    registrar_resposta_cozinha(banco, "equipamento", "forno elétrico", "sim", "Tenho forno elétrico.")
+    qualificado = avaliar_receita(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Frango assado",
+        porcoes_receita=4,
+        ingredientes=[{"ingrediente": "peito de frango", "quantidade": 500, "unidade": "g"}],
+        exigencias=["forno elétrico"],
+    )
+    assert qualificado["situacao"] == "viavel"
+
+    # Se forno = nao, impede mesmo que o modelo omita "forno" de exigencias.
+    registrar_resposta_cozinha(banco, "equipamento", "forno", "nao", "Não tenho forno.")
+    lasanha_inviavel = avaliar_receita(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Lasanha de carne",
+        porcoes_receita=4,
+        ingredientes=[{"ingrediente": "carne moída", "quantidade": 500, "unidade": "g"}],
+        exigencias=["panela"],
+    )
+    assert lasanha_inviavel["situacao"] == "inviavel"
+    assert not _tem_numero(lasanha_inviavel)

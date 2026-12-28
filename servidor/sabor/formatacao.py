@@ -22,12 +22,28 @@ def palavras_busca(texto: str) -> tuple[str, ...]:
     return tuple(palavra for palavra in todas if palavra not in _PALAVRAS_VAZIAS)
 
 
+def _plurais_possiveis(sing: str) -> set[str]:
+    """Gera formas plurais regulares e irregulares comuns em português (sem acentos)."""
+    if len(sing) < 3:
+        return set()
+    plurais = {sing + "s"}
+    if sing[-1] not in "aeiou":
+        plurais.add(sing + "es")
+    if sing.endswith("ao"):
+        raiz = sing[:-2]
+        plurais.update((raiz + "oes", raiz + "aes", raiz + "aos"))
+    elif sing.endswith(("al", "el", "ol", "ul")):
+        plurais.add(sing[:-1] + "is")
+    elif sing.endswith("m"):
+        plurais.add(sing[:-1] + "ns")
+    if sing.endswith("il") and len(sing) >= 4:
+        plurais.update((sing[:-1] + "s", sing[:-2] + "eis"))
+    return plurais
+
+
 def mesma_palavra(a: str, b: str) -> bool:
-    """Igual, ou singular e plural regular da mesma palavra ('ovo'/'ovos', 'tomate'/'tomates')."""
-    if a == b:
-        return True
-    curta, longa = sorted((a, b), key=len)
-    return len(curta) >= 3 and longa in (curta + "s", curta + "es")
+    """Igual, ou singular e plural (regular ou irregular comum) da mesma palavra."""
+    return a == b or b in _plurais_possiveis(a) or a in _plurais_possiveis(b)
 
 
 def formatar_quantidade(valor: Decimal, base: str) -> str:
