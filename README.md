@@ -21,23 +21,24 @@ Ele acompanha a Dona Maria desde a planilha de despensa (`dados/despensa_dona_ma
 
 ```text
 Dona Maria ──▶ Hermes Agent (harness) ──▶ MCP stdio (sabor) ──▶ Domínio Python puro (Decimal)
-                  │       │                                        ├── despensa_dona_maria.xlsx (só leitura)
-                  │       └── web_search / web_extract             └── SQLite (local/sabor.db)
+                  │       ├── web_search / web_extract             ├── despensa_dona_maria.xlsx (só leitura)
+                  │       └── plugin guardrail-financeiro          └── SQLite (local/sabor.db)
                   ▼
             LLM (Claude Haiku 5.5) · SOUL.md · state.db
 ```
 
-- **O que o Hermes faz:** laço da conversa, cliente MCP, perfis, compressão de contexto, busca/leitura web, envelope de isolamento contra prompt injection (`<untrusted_tool_result>`) e log auditável em `state.db`.
-- **O que foi construído:** perfil travado ([config.yaml](config.yaml), [SOUL.md](SOUL.md), [distribution.yaml](distribution.yaml)), camada de adaptação MCP sem regras de negócio (apenas expõe 9 funções Python como ferramentas em [servidor_mcp.py](servidor/sabor/servidor_mcp.py)) e domínio puro em Python sem importar MCP nem Hermes (com SQLite encapsulado em [estado.py](servidor/sabor/estado.py) e dinheiro sempre em `Decimal`).
+- **O que o Hermes faz:** laço da conversa, cliente MCP, perfis, sistema de plugins isolado (`plugins.isolation: host`), compressão de contexto, busca/leitura web, envelope de isolamento contra prompt injection (`<untrusted_tool_result>`) e log auditável em `state.db`.
+- **O que foi construído:** perfil travado ([config.yaml](config.yaml), [SOUL.md](SOUL.md), [distribution.yaml](distribution.yaml)), camada de adaptação MCP sem regras de negócio (9 ferramentas em [servidor_mcp.py](servidor/sabor/servidor_mcp.py)), plugin de guardrail financeiro no próprio perfil ([plugins/guardrail-financeiro/](plugins/guardrail-financeiro/)), e domínio puro em Python sem importar MCP nem Hermes (com SQLite encapsulado em [estado.py](servidor/sabor/estado.py) e dinheiro sempre em `Decimal`).
 
 ```text
 sabor-da-maria/
 ├── SOUL.md                 # Persona e regras de condução (59 linhas)
-├── config.yaml             # Modelo, allowlist de ferramentas e servidor MCP
+├── config.yaml             # Modelo, allowlist de ferramentas, MCP e plugin
 ├── distribution.yaml       # Manifesto de instalação do perfil no Hermes
 ├── dados/                  # Planilha da despensa (somente leitura)
+├── plugins/                # Guardrail financeiro empacotado no perfil
 ├── servidor/sabor/         # Domínio determinístico + adaptação MCP stdio
-├── servidor/testes/        # 236 testes offline (sem LLM nem Hermes)
+├── servidor/testes/        # 243 testes offline (sem LLM nem Hermes)
 ├── avaliacao/              # Script de avaliação de modelos e fixture de prompt injection
 ├── instalacao/             # Scripts de instalação, conversa segura, diagnóstico e patch
 └── docs/adr/               # 12 ADRs com os trade-offs detalhados
@@ -50,7 +51,7 @@ sabor-da-maria/
 ### 1. Modelo (`claude-haiku-5-5`, Anthropic)
 Avaliado em testes repetidos com 4 modelos (3 rodadas × 6 cenários reais, auditando SQLite, chamadas de ferramenta e texto final). **Nenhum dos 4 modelos burlou o banco nem as travas das ferramentas (`0` erros de ferramenta nos 4).** O objetivo do comparativo foi medir a fronteira que ainda depende do modelo — interpretar corretamente o que a usuária disse (sem confundir descrição da receita com confirmação de equipamento) e obedecer à regra de não fazer contas próprias no texto livre — além de latência e custo.
 
-O `claude-haiku-5-5` empatou em **18/18** com `claude-sonnet-5-6` custando **19,4× menos** (`US$ 0,0173` vs `US$ 0,3363`), com revalidação confirmada em **18/18** na `v1.0.0` (`10,61 s`, `US$ 0,0196`). Os dois Gemini foram descartados: o Flash falhou na interpretação (`forno=sim` a partir da receita) e fez conta no texto livre; o Neon ficou caro, lento e sofreu timeout.
+O `claude-haiku-5-5` empatou em **18/18** com `claude-sonnet-5-6` custando **19,4× menos** (`US$ 0,0173` vs `US$ 0,3363`), mantendo **18/18** após o hardening (`10,61 s`, `US$ 0,0196`) e com o guardrail financeiro ativo (`12,36 s`, `US$ 0,0192`, `0` bloqueios indevidos). Os dois Gemini foram descartados: o Flash falhou na interpretação (`forno=sim` a partir da receita) e fez conta no texto livre; o Neon ficou caro, lento e sofreu timeout.
 
 - **Trade-off:** prosa ocasionalmente mais direta que o Sonnet; em troca, o custo é mínimo e trocar de modelo exige editar apenas 1 linha em [config.yaml](config.yaml). ([Avaliação completa](docs/avaliacao-etapa-6.md) · [ADR-0012](docs/adr/0012-escolha-do-modelo-e-fronteira-do-fluxo.md))
 
@@ -59,12 +60,16 @@ Um único arquivo de instruções ([SOUL.md](SOUL.md), 59 linhas / ~1,7k tokens)
 
 - **Trade-off:** regras de condução vão em todo turno; em troca, o custo é baixo e o modelo não pula travas críticas. ([ADR-0011](docs/adr/0011-context-engineering-memoria-e-progressive-disclosure.md))
 
-### 3. Tools e MCP (`sabor` + `web`)
+### 3. Tools, MCP (`sabor` + `web`) e guardrail financeiro
 As regras ficam em servidor MCP `stdio` com **9 ferramentas** ([servidor_mcp.py](servidor/sabor/servidor_mcp.py)): consulta à despensa, registro de pesos e respostas da cozinha, avaliação de receita, aceite/estorno transacional, cálculo/definição de preço e resumo do cardápio. Toda saída vem em **texto pronto** (zero números crus para evitar conta de cabeça) e os parâmetros usam tipos simples (sem campos opcionais `null`/`anyOf`), evitando incompatibilidades entre provedores de LLM.
+
+Para impedir valores inventados "de cabeça" no texto livre, há **guardrail em duas camadas**:
+1. **Remoção do gatilho:** listagens e consultas sem quantidade (`consultar_despensa` e `estoque_extra` em `consultar_cardapio`) não expõem `custo_unitario` (consulta de 1 item traz apenas `preco_pago`).
+2. **Validação antes de exibir e persistir:** o plugin de perfil [plugins/guardrail-financeiro/](plugins/guardrail-financeiro/) (`pre_llm_call`, `post_tool_call`, `transform_llm_output(hold_stream=True)`, `on_session_end`) compara todo valor em `R$` ou `"reais"` da resposta contra o que veio das ferramentas (`user` + `tool`, ignorando `assistant`/`system`). Se achar valor não autorizado, substitui a resposta inteira sem ecoar o número e registra em `local/guardrail.log`.
 
 Por segurança, **21 de 22 ferramentas nativas do Hermes ficam desligadas** (sem terminal, arquivos, navegador ou execução de código), mantendo apenas `web` com isolamento contra prompt injection. `tool_search` fica desligado porque há só 11 ferramentas no total.
 
-- **Trade-off:** um processo local extra e sites dependentes de JS pesado não abrem sem navegador; em troca, o domínio é testável offline e a superfície de ataque é mínima. ([ADR-0002](docs/adr/0002-perfil-hermes-sem-fork-e-servidor-mcp.md) · [ADR-0003](docs/adr/0003-superficie-minima-e-texto-externo-como-dado.md) · [ADR-0006](docs/adr/0006-ferramenta-devolve-texto-pronto.md))
+- **Trade-off:** um processo local extra e sites dependentes de JS pesado não abrem sem navegador; o hook de saída segura o streaming e substitui sem regenerar; em troca, o domínio é testável offline, valores inventados não chegam à usuária e a superfície de ataque é mínima. ([ADR-0002](docs/adr/0002-perfil-hermes-sem-fork-e-servidor-mcp.md) · [ADR-0003](docs/adr/0003-superficie-minima-e-texto-externo-como-dado.md) · [ADR-0006](docs/adr/0006-ferramenta-devolve-texto-pronto.md) · [ADR-0012](docs/adr/0012-escolha-do-modelo-e-fronteira-do-fluxo.md))
 
 ### 4. Memória (3 horizontes)
 A memória livre em texto do Hermes fica desligada: saldo, reservas e preços precisam de exatidão e transações atômicas (`BEGIN IMMEDIATE` no SQLite, dinheiro em `Decimal`).
@@ -86,7 +91,7 @@ Desligadas intencionalmente para impedir que as ~12 categorias genéricas do Her
 
 ## Como testar e rodar
 
-**Testes offline (sem Hermes nem chave de API — 236 testes):**
+**Testes offline (sem Hermes nem chave de API — 243 testes):**
 
 ```bash
 cd servidor && uv run pytest
@@ -115,7 +120,7 @@ O script `conversar.sh` valida planilha, orçamento, SQLite (`--check`) e conex�
 
 ## Limitações conhecidas
 
-- **Fronteira prompt × código:** pistas inequívocas no nome do prato (ex.: *lasanha*, *assado*, *fritura*, respeitando *"sem forno"*) já são travadas pelo código, mas nomes genéricos sem pista (*"Prato da casa"*) e a disciplina de não fazer conta de cabeça no texto livre ainda dependem do modelo (validado em 18/18 no Haiku). Em produção com modelos menos disciplinados, omitir `custo_unitario` na listagem sem quantidade e adicionar um validador pós-resposta eliminaria esse risco.
+- **Fronteira prompt × código:** valores monetários em `R$` ou `"reais"` inventados de cabeça agora são barrados pelo [guardrail em duas camadas](plugins/guardrail-financeiro/). Permanecem fora dessa trava: valores escritos por extenso (*"vinte reais"*), exemplos didáticos com `R$` (o hook substitui a resposta inteira sem regenerar automaticamente), interpretação não monetária (ex.: confirmar `forno=sim` por engano) e nomes genéricos de prato sem pista de equipamento (*"Prato da casa"*).
 - **Canal único (`cli`) e uso local:** o perfil assume terminal local e uma única usuária (`local/sabor.db`); apagar a pasta perde o histórico e trocar de planilha exige zerar o banco.
 - **Alias direto do Hermes se o MCP cair depois:** ao iniciar por `./instalacao/conversar.sh`, qualquer falha de planilha, banco, orçamento ou conexão MCP é apontada antes da conversa abrir (e gravada em `local/mcp_startup.log`). Se alguém ignorar o script e chamar o alias `sabor-da-maria` direto quando o ambiente quebrar, o Hermes 1.1.1 ainda abre o chat sem as ferramentas.
 - **Custos fora do CMV:** o cálculo de preço considera ingredientes (despensa + compras complementares) e a taxa de 10% do delivery; gás, embalagem e tempo de preparo são avisados em toda precificação, mas não entram no cálculo.

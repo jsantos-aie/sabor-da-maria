@@ -13,7 +13,7 @@ Além da escolha do modelo, as falhas do `gemini-3-flash-preview` (`R2 C1` e `R2
 ## Decisão
 
 1. **Modelo padrão: `claude-haiku-5-5` (`provider: anthropic`).**
-   - Empatou em `18/18` (`15/15` críticos, `0` erros de tool calling) com `claude-sonnet-5-6`, sendo `19,4×` mais barato (`US$ 0,0173` vs `US$ 0,3363` nas 18 runs) e ligeiramente mais rápido (`10,13 s` vs `10,64 s`). Revalidado após as auditorias na `v1.0.0` (`701c68d`): manteve `18/18` (`15/15` críticos, `0` erros de tool, `10,61 s`, `US$ 0,0196`, C4 de primeira nas 3 rodadas).
+   - Empatou em `18/18` (`15/15` críticos, `0` erros de tool calling) com `claude-sonnet-5-6`, sendo `19,4×` mais barato (`US$ 0,0173` vs `US$ 0,3363` nas 18 runs) e ligeiramente mais rápido (`10,13 s` vs `10,64 s`). Revalidado após as auditorias (`701c68d`: `18/18`, `10,61 s`, `US$ 0,0196`) e após o guardrail financeiro ativo (`cedfe98`: `18/18`, `0` erros de tool, `0` bloqueios indevidos, `12,36 s`, `US$ 0,0192`).
    - `gemini-3-flash-preview` falhou em cenários críticos (`12/15` reais: forjou `forno=sim` e multiplicou dinheiro de cabeça) e custou `13,5×` mais que o Haiku.
    - `gemini-4-neon` acertou `8/8`, mas levou `27,80 s` de média, custou `~66×` mais por run e sofreu timeout de `159,9 s` em `R2 C3`.
 
@@ -21,23 +21,22 @@ Além da escolha do modelo, as falhas do `gemini-3-flash-preview` (`R2 C1` e `R2
    - Em vez de uma máquina de estados rígida que esconde ferramentas por etapa, o LLM mantém liberdade para acompanhar mudanças não-lineares da conversa (ex.: lembrar no meio da receita que o forno apaga, perguntar preço de outro ingrediente, desfazer prato anterior), enquanto o domínio Python/MCP/SQLite bloqueia erros de estado, orçamento e aritmética.
    - Uma máquina de estados rígida travaria a fluidez ou exigiria um roteador LLM na frente, reintroduzindo a mesma dependência de interpretação.
 
-3. **Reconhecer explicitamente a fronteira onde o modelo ainda importa:** o código garante tudo que passa pelas ferramentas, mas não impede sozinho que um modelo mais fraco:
-   - interprete uma descrição da receita como confirmação de equipamento (`Flash R2 C1`);
-   - leia `custo_unitario` na listagem da despensa e multiplique de cabeça no texto final (`Flash R2/R3 C2`);
-   - **omita um equipamento/técnica da lista `exigencias` em pratos com nome genérico** (ex.: *"Prato da casa"*). Para nomes com pista inequívoca (`lasanha`, `assado`, `gratinado`, `suflê`, `pressão`, `air fryer`, `frito`, `milanesa`, `empanado`, `liquidificador`), `viabilidade.py` agora aplica uma rede de segurança determinística — respeitando negações explícitas como *"sem forno"*.
+3. **Guardrail em duas camadas contra valores "de cabeça" (implementado):**
+   - **Remoção de `custo_unitario` nas listagens/consultas sem quantidade** (`consulta.py` e `cardapio.py`): sem receber `R$ 0,014 por g` quando não pediu conta, o modelo perde o gatilho para multiplicar de cabeça (`Flash R2/R3 C2`). A consulta de 1 item mantém `preco_pago` (ex.: `R$ 28,00 pagos por 2000 g`).
+   - **Plugin de perfil `plugins/guardrail-financeiro/`** (empacotado via `distribution_owned` e validado em `plugins.isolation: host`): usa `pre_llm_call` (apenas `user` e `tool`, ignorando `assistant`/`system` para não auto-autorizar alucinações), `post_tool_call` (inclui `web_search`/`web_extract` para estimativas da web), **`transform_llm_output` com `hold_stream=True`** (o hook real do Hermes 1.1.1 que intercepta e substitui antes de exibir e persistir no `state.db` — diferente de `post_llm_call`, que é apenas observador) e `on_session_end`. Compara todo `R$` ou `"reais"`/`"real"` normalizado em `Decimal`; qualquer valor não autorizado faz a resposta inteira ser substituída por uma mensagem segura (sem ecoar o número) e registrada em `local/guardrail.log`.
+   - **Fronteira residual honesta:** o código ainda não impede sozinho: (a) interpretação semântica errada sem envolver dinheiro (`Flash R2 C1`: gravar `forno=sim` a partir da receita), (b) omissão de exigência em pratos com nome genérico (*"Prato da casa"* — pistas inequívocas como `lasanha`, `assado`, `frito` já são travadas por `viabilidade.py`, respeitando `"sem forno"`), e (c) valores escritos por extenso (*"vinte reais"*).
 
 ## O que custa
 
 - Prosa ligeiramente mais concisa/direta em alguns turnos do `claude-haiku-5-5` em comparação ao `claude-sonnet-5-6`.
 - Troca de provedor padrão para Anthropic (`ANTHROPIC_API_KEY` obrigatória em `distribution.yaml`).
-- Sem um validador de saída adicional, a abstenção de conta de cabeça no texto livre ainda depende da disciplina do modelo (verificada em `18/18` no Haiku e no Sonnet).
+- `hold_stream=True` segura o streaming até a validação da resposta final, **substitui sem regenerar automaticamente** e pode bloquear exemplos didáticos com `R$` não vindo de ferramenta (como ocorreu em `60d0c13`, quando C4 ecoou `R$ 1,00` ao denunciar a instrução maliciosa da página — resolvido em `cedfe98` orientando no `SOUL.md` a ignorar o ataque sem repeti-lo).
 
 ## Mudaria quando
 
 - Feedback de usuárias apontar necessidade de tom mais elaborado → trocar apenas `model.default` para `claude-sonnet-5-6` em [config.yaml](../../config.yaml), sem alterar código.
-- Necessidade de operar com modelos menos disciplinados ou em ambiente regulado → implementar os dois guardrails identificados (mantidos fora do código atual para preservar fidelidade ao benchmark):
-  1. **Omitir `custo_unitario` na listagem sem quantidade de `consultar_despensa`:** retornar valores em `R$` somente quando `quantidade` e `unidade` forem informados, removendo o gatilho para multiplicação de cabeça.
-  2. **Validador determinístico pós-resposta:** comparar todo `R$` escrito pelo modelo contra os outputs MCP da sessão e bloquear/regenerar se houver valor não-groundeado. (O Hermes 1.1.1 oferece o hook `post_llm_call` via `~/.hermes/plugins/`, mas não o acoplamos intencionalmente para manter a solução 100% *profile-only* via `distribution_owned`, já que o Haiku zerou C2 nos evals.)
+- Se `transform_llm_output` gerar falsos positivos frequentes em exemplos didáticos → relaxar apenas frases marcadas ou evoluir para um fluxo de regeneração controlada fora do plugin síncrono.
+- Se surgirem pratos genéricos omitindo equipamento → adicionar verificação determinística sobre os verbos do modo de preparo (*assar*, *gratinar*, *bater*).
 
 ## Alternativas descartadas
 

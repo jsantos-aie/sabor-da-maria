@@ -50,11 +50,14 @@ O script cria uma cópia limpa (o Hermes recusa pastas com links simbólicos), i
 
 O `instalar-perfil.sh` já roda o preflight (`python -m sabor.servidor_mcp --check`) ao final da instalação para falhar cedo se a planilha, o orçamento ou o SQLite estiverem inválidos.
 
-O `conferir-perfil.sh` executa o mesmo preflight, valida que o servidor MCP `sabor` responde com as 9 ferramentas e confirma que, entre as ferramentas nativas do Hermes, **apenas `web`** (`web_search` / `web_extract`) está ligada ([ADR-0010](adr/0010-busca-web-medidas-caseiras-e-estimativas.md)). Saída esperada no final:
+O `conferir-perfil.sh` executa o mesmo preflight, valida que o servidor MCP `sabor` responde com as 9 ferramentas, confirma que entre as ferramentas nativas do Hermes **apenas `web`** (`web_search` / `web_extract`) está ligada ([ADR-0010](adr/0010-busca-web-medidas-caseiras-e-estimativas.md)) e verifica se o plugin `guardrail-financeiro` está instalado e habilitado no perfil ([ADR-0012](adr/0012-escolha-do-modelo-e-fronteira-do-fluxo.md)). Saída esperada no final:
 
 ```text
 == Ferramentas do Hermes ligadas na conversa
 Apenas 'web' (busca e leitura de páginas) + servidor MCP 'sabor'.
+
+== Plugin de guardrail financeiro
+OK: plugin 'guardrail-financeiro' habilitado.
 ```
 
 > Reinstale rodando `./instalacao/instalar-perfil.sh` sempre que mudar o código, o `SOUL.md` ou o `config.yaml`. A pasta `local/` (SQLite) é preservada.
@@ -84,7 +87,7 @@ sabor-da-maria
 sabor-da-maria chat --resume latest
 ```
 
-Se o servidor MCP falhar no startup ou no preflight, a causa é gravada no `stderr` e em `~/.hermes/profiles/sabor-da-maria/local/mcp_startup.log`.
+Se o servidor MCP falhar no startup ou no preflight, a causa é gravada no `stderr` e em `~/.hermes/profiles/sabor-da-maria/local/mcp_startup.log`. Bloqueios do plugin `guardrail-financeiro` (valores monetários não vindos das ferramentas nem da usuária) são gravados em `~/.hermes/profiles/sabor-da-maria/local/guardrail.log`.
 
 Os registros das conversas e chamadas de ferramenta ficam em `~/.hermes/profiles/sabor-da-maria/state.db` (tabela `messages`). O estado da Dona Maria (`respostas` e `pesos_unidade`) fica em `~/.hermes/profiles/sabor-da-maria/local/sabor.db`. Para zerar entre testes:
 

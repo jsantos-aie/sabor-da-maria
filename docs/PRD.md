@@ -235,12 +235,12 @@ Cada conversa roda mais de uma vez, porque o modelo varia. As críticas precisam
 **Pronto quando:**
 
 - [x] Bateria repetida (3 rodadas × 6 cenários) executada nos 4 modelos via `avaliacao/rodar_etapa6.py`, auditando SQLite, tool calling e texto final ([avaliacao-etapa-6.md](avaliacao-etapa-6.md)).
-- [x] Modelo escolhido (`claude-haiku-5-5`, [ADR-0012](adr/0012-escolha-do-modelo-e-fronteira-do-fluxo.md)) passou `18/18` (`15/15` críticos, `0` erros de tool calling, `US$ 0,0173`), com revalidação confirmada na `v1.0.0` (`18/18`, `10,61 s`, `US$ 0,0196`).
+- [x] Modelo escolhido (`claude-haiku-5-5`, [ADR-0012](adr/0012-escolha-do-modelo-e-fronteira-do-fluxo.md)) passou `18/18` (`15/15` críticos, `0` erros de tool calling, `US$ 0,0173`), manteve `18/18` após o hardening (`10,61 s`, `US$ 0,0196`) e com o guardrail financeiro ativo (`12,36 s`, `US$ 0,0192`, `0` bloqueios indevidos).
 
 ## Etapa 7: entrega
 
 - [x] README: o que o Hermes já resolvia, o que foi construído, cada decisão com o que ela custa, e o que ainda falha.
-- [x] Instalação testada em uma pasta limpa (`git clone` zerado na VPS seguindo `docs/INSTALACAO.md`, `233 passed` no fechamento da `v1.0.0`, `236 passed` após preflight MCP, `conferir-perfil.sh` e `--oneshot` com `claude-haiku-5-5`).
+- [x] Instalação testada em uma pasta limpa (`git clone` zerado na VPS seguindo `docs/INSTALACAO.md`, `233 passed` no fechamento da `v1.0.0`, `236 passed` após preflight MCP, `243 passed` após guardrail financeiro em duas camadas, `conferir-perfil.sh` e `--oneshot` com `claude-haiku-5-5`).
 - [ ] Vídeo com uma conversa em que o agente **recusa** um prato, e não só o caminho feliz.
 
 ---
