@@ -42,6 +42,20 @@ def _exigir_decimal_positivo(valor: object, nome: str) -> Decimal:
     return valor
 
 
+def _lucro_exibido(
+    preco: Decimal,
+    taxa: Decimal,
+    cmv_exato: Decimal,
+    lucro_exato: Decimal,
+) -> Decimal:
+    """Evita double-rounding em preços ,X5 onde taxa e lucro arredondam ambos para cima."""
+    lucro = centavos(lucro_exato)
+    cmv_cent = centavos(cmv_exato)
+    if cmv_exato == cmv_cent and taxa + cmv_cent + lucro > preco:
+        return preco - taxa - cmv_cent
+    return lucro
+
+
 def _montar_cenario(nome: str, cmv_exato: Decimal, margem_alvo: Decimal) -> CenarioPreco:
     divisor = FATOR_LIQUIDO - margem_alvo
     if divisor <= 0:
@@ -49,7 +63,7 @@ def _montar_cenario(nome: str, cmv_exato: Decimal, margem_alvo: Decimal) -> Cena
     preco = centavos_para_cima(cmv_exato / divisor)
     taxa = centavos(preco * TAXA_DELIVERY)
     lucro_exato = FATOR_LIQUIDO * preco - cmv_exato
-    lucro = centavos(lucro_exato)
+    lucro = _lucro_exibido(preco, taxa, cmv_exato, lucro_exato)
     margem_real = lucro_exato / preco
     return CenarioPreco(
         nome=nome,
@@ -88,9 +102,11 @@ def avaliar_preco_escolhido(
     """Devolve (preco_centavos, taxa_10_porcento, lucro_ou_prejuizo, margem_real)."""
     cmv = _exigir_decimal_positivo(cmv_por_porcao_exato, "cmv_por_porcao_exato")
     preco = centavos(_exigir_decimal_positivo(preco_escolhido, "preco_escolhido"))
+    if preco <= 0:
+        raise ValueError(f"preco_escolhido precisa ser de pelo menos R$ 0,01, e veio {preco_escolhido}")
     taxa = centavos(preco * TAXA_DELIVERY)
     lucro_exato = FATOR_LIQUIDO * preco - cmv
-    lucro = centavos(lucro_exato)
+    lucro = _lucro_exibido(preco, taxa, cmv, lucro_exato)
     margem_real = lucro_exato / preco
     return preco, taxa, lucro, margem_real
 

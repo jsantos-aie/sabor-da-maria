@@ -897,3 +897,123 @@ def test_desfazer_prato_com_compras_parciais_efetiva_compradas_e_estorna_restant
     assert extras[("creme de leite", "g")].quantidade == Decimal("500")
     assert extras[("creme de leite", "g")].custo_unitario == Decimal("0.02")
     assert ("cogumelo", "g") not in extras
+
+
+def test_fifo_puro_conserva_custo_total_dos_lotes_de_estoque_extra(tmp_path):
+    """P0-1: baixa FIFO + preço FIFO => soma dos CMVs == custo exato pago pelos lotes (R$ 18,00)."""
+    for preco_lote_1, preco_lote_2 in ((20.00, 6.00), (10.00, 12.00)):
+        banco = tmp_path / f"fifo_{int(preco_lote_1)}_{int(preco_lote_2)}.db"
+        _preparar_fogao(banco)
+        esperado_total = Decimal(str(preco_lote_1)) * Decimal("300") / Decimal("500") + Decimal(
+            str(preco_lote_2)
+        )
+
+        # Prato A: compra 500 g, usa 200 g -> sobra Lote 1 (300 g).
+        a = aceitar_prato(
+            PLANILHA_REAL,
+            banco,
+            nome_prato="Prato A",
+            porcoes_receita=2,
+            ingredientes=[{"ingrediente": "creme de leite", "quantidade": 200, "unidade": "g"}],
+            exigencias=["fogão"],
+            compras=[
+                {"ingrediente": "creme de leite", "quantidade_pacote": 500, "unidade": "g", "preco_pacote": preco_lote_1}
+            ],
+        )
+        assert a["situacao"] == "aceito"
+
+        # Prato B: reserva Lote 1 (300 g) + compra 300 g (usa 100 g -> sobra Lote 2 de 200 g).
+        b = aceitar_prato(
+            PLANILHA_REAL,
+            banco,
+            nome_prato="Prato B",
+            porcoes_receita=2,
+            ingredientes=[{"ingrediente": "creme de leite", "quantidade": 400, "unidade": "g"}],
+            exigencias=["fogão"],
+            compras=[
+                {"ingrediente": "creme de leite", "quantidade_pacote": 300, "unidade": "g", "preco_pacote": preco_lote_2}
+            ],
+        )
+        assert b["situacao"] == "aceito"
+
+        # Desfaz B com ja_comprou=True -> 600 g totais em estoque_extra (Lotes 1, 2 e 3).
+        assert desfazer_prato(banco, "Prato B", ja_comprou=True)["situacao"] == "desfeito"
+
+        # Prato C usa 300 g (Lote 1 inteiro) e Prato D usa os 300 g restantes (Lotes 2 e 3).
+        assert aceitar_prato(
+            PLANILHA_REAL,
+            banco,
+            nome_prato="Prato C",
+            porcoes_receita=2,
+            ingredientes=[{"ingrediente": "creme de leite", "quantidade": 300, "unidade": "g"}],
+            exigencias=["fogão"],
+        )["situacao"] == "aceito"
+        assert aceitar_prato(
+            PLANILHA_REAL,
+            banco,
+            nome_prato="Prato D",
+            porcoes_receita=2,
+            ingredientes=[{"ingrediente": "creme de leite", "quantidade": 300, "unidade": "g"}],
+            exigencias=["fogão"],
+        )["situacao"] == "aceito"
+
+        estado = Estado(banco)
+        c_prato = estado.buscar_prato_aceito("Prato C")
+        d_prato = estado.buscar_prato_aceito("Prato D")
+        assert c_prato is not None and d_prato is not None
+        assert c_prato.custo_total_exato + d_prato.custo_total_exato == esperado_total
+
+
+def test_aceitar_prato_com_ingrediente_em_duas_bases_e_plural_em_compras(tmp_path):
+    banco = tmp_path / "sabor.db"
+    _preparar_fogao(banco)
+
+    res = aceitar_prato(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Molho duplo",
+        porcoes_receita=2,
+        ingredientes=[
+            {"ingrediente": "creme de leite", "quantidade": 100, "unidade": "g"},
+            {"ingrediente": "creme de leite", "quantidade": 100, "unidade": "ml"},
+            {"ingrediente": "cogumelos", "quantidade": 50, "unidade": "g"},
+        ],
+        exigencias=["fogão"],
+        compras=[
+            {"ingrediente": "creme de leite", "quantidade_pacote": 200, "unidade": "g", "preco_pacote": 5.00},
+            {"ingrediente": "creme de leite", "quantidade_pacote": 200, "unidade": "ml", "preco_pacote": 6.00},
+            {"ingrediente": "cogumelo", "quantidade_pacote": 100, "unidade": "g", "preco_pacote": 8.00},
+        ],
+    )
+    assert res["situacao"] == "aceito"
+    assert not _tem_numero(res)
+
+
+def test_definir_preco_subcentavo_e_empate_exato_com_dizima(tmp_path):
+    banco = tmp_path / "sabor.db"
+    _preparar_fogao(banco)
+
+    aceito = aceitar_prato(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Prato 700g",
+        porcoes_receita=1,
+        ingredientes=[{"ingrediente": "creme de leite", "quantidade": 700, "unidade": "g"}],
+        exigencias=["fogão"],
+        compras=[
+            {"ingrediente": "creme de leite", "quantidade_pacote": 700, "unidade": "g", "preco_pacote": 7.20}
+        ],
+    )
+    assert aceito["situacao"] == "aceito"
+
+    # Sub-centavo não estoura DivisionByZero.
+    invalido = definir_preco(banco, "Prato 700g", 0.004)
+    assert invalido["situacao"] == "erro_no_pedido"
+
+    # 7.20 / 0.90 = 8.00 exato (sem falso prejuízo de R$ 0,01 por dízima periódica).
+    precos = calcular_precos(banco, "Prato 700g")
+    assert precos["preco_minimo"]["preco"] == "R$ 8,00"
+    empate = definir_preco(banco, "Prato 700g", 8.00)
+    assert empate["situacao"] == "definido"
+    assert empate["lucro"] == "R$ 0,00"
+

@@ -74,3 +74,22 @@ def test_recusa_float():
         calcular_cmv_e_precos(36.0, Decimal("4"))  # type: ignore[arg-type]
     with pytest.raises(TypeError):
         avaliar_preco_escolhido(9.0, Decimal("15.00"))  # type: ignore[arg-type]
+
+
+def test_avaliar_preco_escolhido_recusa_subcentavo_que_zera():
+    with pytest.raises(ValueError):
+        avaliar_preco_escolhido(Decimal("9.00"), Decimal("0.004"))
+
+
+def test_preco_terminado_em_5_centavos_nao_soma_acima_do_preco():
+    preco, taxa, lucro, _ = avaliar_preco_escolhido(Decimal("9.00"), Decimal("19.95"))
+    assert preco == Decimal("19.95")
+    assert taxa == Decimal("2.00")
+    assert lucro == Decimal("8.95")
+    assert taxa + Decimal("9.00") + lucro == preco
+
+
+def test_centavos_para_cima_elimina_ruido_de_dizima_mas_preserva_prejuizo_real():
+    assert centavos_para_cima(Decimal("8.000000000000000000000000003")) == Decimal("8.00")
+    assert centavos_para_cima(Decimal("0.001")) == Decimal("0.01")
+

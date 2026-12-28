@@ -19,6 +19,7 @@ from .validador import (
     extrair_autorizados_historico,
     extrair_autorizados_payload,
     mensagem_bloqueio,
+    tool_autoriza_valores,
     valores_nao_autorizados,
 )
 
@@ -65,7 +66,8 @@ def _on_post_tool_call(
     session_id: str = "",
     **_: Any,
 ) -> None:
-    del tool_name
+    if not tool_autoriza_valores(tool_name):
+        return
     extraidos = extrair_autorizados_payload(result)
     if not extraidos:
         return

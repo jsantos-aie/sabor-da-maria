@@ -15,7 +15,7 @@ from pathlib import Path
 from openpyxl import load_workbook
 
 from sabor.dinheiro import centavos
-from sabor.formatacao import mesma_palavra, palavras_busca, remover_acentos
+from sabor.formatacao import buscar_por_nome, remover_acentos
 from sabor.unidades import GRAMA, MILILITRO, UNIDADE, ErroUnidade, interpretar_unidade, para_decimal
 
 ABA_ESTOQUE = "Despensa"
@@ -85,17 +85,7 @@ class Despensa:
 
     def procurar(self, nome: str) -> tuple[Item, ...]:
         """Itens que batem com o nome pedido. Pode voltar nenhum, um ou vários; nunca escolhe."""
-        pedido = palavras_busca(nome)
-        if not pedido:
-            return ()
-        exatos = tuple(item for item in self.itens if palavras_busca(item.nome) == pedido)
-        if exatos:
-            return exatos
-        return tuple(
-            item
-            for item in self.itens
-            if all(any(mesma_palavra(p, q) for q in palavras_busca(item.nome)) for p in pedido)
-        )
+        return tuple(buscar_por_nome(nome, self.itens, lambda item: item.nome))
 
     def custo(
         self,
@@ -142,7 +132,7 @@ class Despensa:
         achado = dict(ingrediente=item.nome, item=item, **pedido)
         na_base = quantidade * medida.fator
         if medida.base == item.base:
-            exato = na_base * item.custo_unitario
+            exato = na_base * item.preco_total / item.comprado
             peso_usado = None
         elif peso_da_unidade is not None and {medida.base, item.base} == {GRAMA, UNIDADE}:
             peso_usado = peso_da_unidade
@@ -152,7 +142,7 @@ class Despensa:
             else:
                 # Pedido em unidades, item comprado por peso: as unidades viram gramas.
                 na_base = na_base * peso_usado
-                exato = na_base * item.custo_unitario
+                exato = na_base * item.preco_total / item.comprado
         else:
             return Custo(Situacao.SEM_CUSTO_NESSA_UNIDADE, **_sem_conversao(item, medida.base), **achado)
 

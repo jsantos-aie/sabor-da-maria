@@ -63,6 +63,11 @@ def test_tem_forno_e_reais_groundeados_em_mcp():
     assert harness._reais_groundeados_em_mcp(outputs) == {"R$ 2,80", "R$ 80,00"}
 
 
+def test_valores_reais_normaliza_formatos_variados():
+    texto = "Custam R$2,80 ou 15 reais ou R$ 15 ou R$ 15.00 ou R$ 0,014."
+    assert harness._valores_reais(texto) == {"R$ 2,80", "R$ 15,00", "R$ 0,014"}
+
+
 def test_preservar_banco_real_restaura_em_erro_e_limpa_quando_nao_existia(tmp_path, monkeypatch):
     banco = tmp_path / "sabor.db"
     monkeypatch.setattr(harness, "BANCO_SABOR", banco)

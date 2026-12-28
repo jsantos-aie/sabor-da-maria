@@ -6,6 +6,7 @@
 from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 
 _CENTAVO = Decimal("0.01")
+_PRECISAO_RUIDO = Decimal("1e-12")
 
 
 def _sem_zero_negativo(valor: Decimal, normalizado: Decimal) -> Decimal:
@@ -23,7 +24,9 @@ def centavos_para_cima(valor: Decimal) -> Decimal:
     """Arredonda para centavos sempre para cima (R9: preço mínimo nunca abaixo do custo)."""
     if not isinstance(valor, Decimal):
         raise TypeError(f"dinheiro precisa ser Decimal, e veio {type(valor).__name__}")
-    return _sem_zero_negativo(valor.quantize(_CENTAVO, rounding=ROUND_CEILING), Decimal("0.00"))
+    # Remove apenas ruído de dízima periódica (ex.: ...00000000003) sem esconder prejuízo real sub-centavo.
+    limpo = valor.quantize(_PRECISAO_RUIDO, rounding=ROUND_HALF_UP)
+    return _sem_zero_negativo(limpo.quantize(_CENTAVO, rounding=ROUND_CEILING), Decimal("0.00"))
 
 
 def em_reais(valor: Decimal) -> str:

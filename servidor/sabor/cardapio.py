@@ -21,12 +21,11 @@ from sabor.despensa import Despensa, ErroPlanilha, carregar
 from sabor.dinheiro import centavos, centavos_para_cima, em_reais, em_reais_exato, numero
 from sabor.estado import Categoria, CompraPrato, Estado, normalizar_chave
 from sabor.formatacao import (
+    buscar_por_nome,
     erro_na_planilha,
     erro_no_pedido,
     formatar_quantidade,
-    mesma_palavra,
     origem_porcoes,
-    palavras_busca,
 )
 from sabor.precos import (
     CHAVE_TAXA_DELIVERY,
@@ -58,26 +57,88 @@ def _origem_preco_texto(estimativa: bool) -> str:
     return "estimado pela web (confirmar no mercado)" if estimativa else "informado pela Dona Maria"
 
 
-def _indexar_compras(
+def _preparar_compras(
     despensa: Despensa,
     compras: list[dict[str, Any]] | None,
-) -> dict[str, dict[str, Any]]:
-    compras_map: dict[str, dict[str, Any]] = {}
+) -> list[dict[str, Any]]:
+    """Valida campos básicos e detecta duplicatas na mesma (chave, base)."""
+    preparadas: list[dict[str, Any]] = []
+    vistas: set[tuple[str, str]] = set()
     for entrada in compras or []:
         nome_c = str(entrada.get("ingrediente") or "").strip()
         if not nome_c:
             raise ErroPedido("Cada compra precisa informar o ingrediente.")
+        un_pac = str(entrada.get("unidade") or "").strip()
+        if not un_pac:
+            raise ErroPedido(f"Informe a unidade do pacote comprado para {nome_c}.")
+        try:
+            medida_pac = interpretar_unidade(un_pac, f"na compra de {nome_c}")
+        except ErroUnidade as erro:
+            raise ErroPedido(str(erro)) from None
+
         chave_c = normalizar_chave(nome_c)
-        if chave_c in compras_map:
-            raise ErroPedido(f"A compra de {nome_c!r} foi informada mais de uma vez.")
-        compras_map[chave_c] = entrada
+        chaves_alias = [chave_c]
         achados_c = despensa.procurar(nome_c)
         if len(achados_c) == 1:
             chave_item = normalizar_chave(achados_c[0].nome)
-            if chave_item != chave_c and chave_item in compras_map:
+            if chave_item != chave_c:
+                chaves_alias.append(chave_item)
+        for ch in chaves_alias:
+            if (ch, medida_pac.base) in vistas:
                 raise ErroPedido(f"A compra de {nome_c!r} foi informada mais de uma vez.")
-            compras_map[chave_item] = entrada
-    return compras_map
+            vistas.add((ch, medida_pac.base))
+        preparadas.append(
+            {
+                "entrada": entrada,
+                "nome": nome_c,
+                "chave": chave_c,
+                "aliases": tuple(chaves_alias),
+                "medida": medida_pac,
+            }
+        )
+    return preparadas
+
+
+def _escolher_compra(
+    falta_nome: str,
+    falta_base: str,
+    preparadas: list[dict[str, Any]],
+    usadas: set[int],
+    peso_salvo: Decimal | None,
+) -> dict[str, Any] | None:
+    chave_falta = normalizar_chave(falta_nome)
+    livres = [p for p in preparadas if id(p["entrada"]) not in usadas]
+
+    # 1. Mesma base e mesmo nome/alias.
+    for p in livres:
+        if p["medida"].base == falta_base and chave_falta in p["aliases"]:
+            return p
+
+    # 2. Mesma base com variação de plural/preposição.
+    candidatas_mesma_base = buscar_por_nome(
+        falta_nome, [p for p in livres if p["medida"].base == falta_base], lambda p: p["nome"]
+    )
+    if len(candidatas_mesma_base) == 1:
+        return candidatas_mesma_base[0]
+
+    # 3. Conversão g/un quando há peso salvo para o item.
+    if peso_salvo is not None:
+        outra_base = UNIDADE if falta_base == GRAMA else (GRAMA if falta_base == UNIDADE else None)
+        if outra_base is not None:
+            for p in livres:
+                if p["medida"].base == outra_base and chave_falta in p["aliases"]:
+                    return p
+            candidatas_conv = buscar_por_nome(
+                falta_nome, [p for p in livres if p["medida"].base == outra_base], lambda p: p["nome"]
+            )
+            if len(candidatas_conv) == 1:
+                return candidatas_conv[0]
+
+    # 4. Mesmo nome em base incompatível (para devolver erro claro de unidade).
+    for p in livres:
+        if chave_falta in p["aliases"]:
+            return p
+    return None
 
 
 def _validar_compras(
@@ -87,24 +148,29 @@ def _validar_compras(
     analise: AnaliseReceita,
     compras: list[dict[str, Any]] | None,
 ) -> tuple[list[_CompraValidada], list[str]]:
-    compras_map = _indexar_compras(despensa, compras)
+    preparadas = _preparar_compras(despensa, compras)
     entradas_usadas: set[int] = set()
     faltando_preco: list[str] = []
     validadas: list[_CompraValidada] = []
 
     for falta in analise.falta_comprar:
-        entrada = compras_map.get(normalizar_chave(falta.ingrediente))
-        if entrada is None:
+        peso_salvo_obj = (
+            estado.buscar_peso_unidade(falta.item_despensa.nome, con)
+            if falta.item_despensa is not None
+            else None
+        )
+        peso_salvo = peso_salvo_obj.peso_g if peso_salvo_obj is not None else None
+        escolhida = _escolher_compra(falta.ingrediente, falta.base, preparadas, entradas_usadas, peso_salvo)
+        if escolhida is None:
             faltando_preco.append(
                 f"tamanho do pacote e preço de {falta.ingrediente} "
                 f"(precisa de {formatar_quantidade(falta.quantidade, falta.base)})"
             )
             continue
+        entrada = escolhida["entrada"]
+        medida_pac = escolhida["medida"]
         entradas_usadas.add(id(entrada))
 
-        un_pac = str(entrada.get("unidade") or "").strip()
-        if not un_pac:
-            raise ErroPedido(f"Informe a unidade do pacote comprado para {falta.ingrediente}.")
         try:
             qtd_pac = para_decimal(entrada.get("quantidade_pacote"))
             preco_pac = para_decimal(entrada.get("preco_pacote"))
@@ -116,29 +182,19 @@ def _validar_compras(
             raise ErroPedido(
                 f"Quantidade e preço do pacote de {falta.ingrediente} precisam ser maiores que zero."
             )
-        try:
-            medida_pac = interpretar_unidade(un_pac, f"na compra de {falta.ingrediente}")
-        except ErroUnidade as erro:
-            raise ErroPedido(str(erro)) from None
 
         if medida_pac.base == falta.base:
             qtd_pac_base = qtd_pac * medida_pac.fator
-        else:
-            peso_salvo = (
-                estado.buscar_peso_unidade(falta.item_despensa.nome, con)
-                if falta.item_despensa is not None
-                else None
-            )
-            if peso_salvo is not None and {medida_pac.base, falta.base} == {GRAMA, UNIDADE}:
-                if medida_pac.base == UNIDADE and falta.base == GRAMA:
-                    qtd_pac_base = qtd_pac * peso_salvo.peso_g
-                else:
-                    qtd_pac_base = (qtd_pac * medida_pac.fator) / peso_salvo.peso_g
+        elif peso_salvo is not None and {medida_pac.base, falta.base} == {GRAMA, UNIDADE}:
+            if medida_pac.base == UNIDADE and falta.base == GRAMA:
+                qtd_pac_base = qtd_pac * peso_salvo
             else:
-                raise ErroPedido(
-                    f"A compra de {falta.ingrediente} veio em {medida_pac.base}, "
-                    f"mas a receita precisa em {falta.base}."
-                )
+                qtd_pac_base = (qtd_pac * medida_pac.fator) / peso_salvo
+        else:
+            raise ErroPedido(
+                f"A compra de {falta.ingrediente} veio em {medida_pac.base}, "
+                f"mas a receita precisa em {falta.base}."
+            )
 
         if qtd_pac_base < falta.quantidade:
             raise ErroPedido(
@@ -219,28 +275,31 @@ def _persistir_prato_aceito(
             quantidade=qtd_item,
             base=base_item,
             custo_unitario=unit_item,
-            subtotal_exato=entry.usar_na_base_item * entry.item.custo_unitario,
+            subtotal_exato=(entry.usar_na_base_item * entry.item.preco_total) / entry.item.comprado,
         )
 
     for extra in analise.no_extra:
+        chave_lote = normalizar_chave(extra.chave_extra or extra.ingrediente)
         estado.registrar_reserva(
             con,
             prato_id=prato_id,
             origem="extra",
-            ingrediente=normalizar_chave(extra.ingrediente),
+            ingrediente=chave_lote,
             base=extra.base,
             quantidade=extra.usar_do_extra,
         )
-        estado.registrar_item_prato(
-            con,
-            prato_id=prato_id,
-            ingrediente=extra.ingrediente,
-            origem="extra",
-            quantidade=extra.usar_do_extra,
-            base=extra.base,
-            custo_unitario=extra.custo_unitario,
-            subtotal_exato=extra.usar_do_extra * extra.custo_unitario,
-        )
+        fatias = extra.fatias or ((extra.usar_do_extra, extra.custo_unitario),)
+        for qtd_fatia, custo_fatia in fatias:
+            estado.registrar_item_prato(
+                con,
+                prato_id=prato_id,
+                ingrediente=extra.ingrediente,
+                origem="extra",
+                quantidade=qtd_fatia,
+                base=extra.base,
+                custo_unitario=custo_fatia,
+                subtotal_exato=qtd_fatia * custo_fatia,
+            )
 
     for compra in compras_validadas:
         compra_id = estado.registrar_compra_prato(
@@ -263,7 +322,7 @@ def _persistir_prato_aceito(
             quantidade=compra.quantidade_usada,
             base=compra.base,
             custo_unitario=compra.custo_unitario,
-            subtotal_exato=compra.quantidade_usada * compra.custo_unitario,
+            subtotal_exato=(compra.quantidade_usada * compra.preco_pacote) / compra.quantidade_pacote,
         )
         if compra.sobra > 0:
             estado.adicionar_estoque_extra(
@@ -486,9 +545,15 @@ def aceitar_prato(
             }
 
         custo_total_exato = (
-            sum((e.usar_na_base_item * e.item.custo_unitario for e in analise.na_despensa), Decimal("0"))
-            + sum((x.usar_do_extra * x.custo_unitario for x in analise.no_extra), Decimal("0"))
-            + sum((c.quantidade_usada * c.custo_unitario for c in compras_validadas), Decimal("0"))
+            sum(
+                ((e.usar_na_base_item * e.item.preco_total) / e.item.comprado for e in analise.na_despensa),
+                Decimal("0"),
+            )
+            + sum((x.subtotal_exato for x in analise.no_extra), Decimal("0"))
+            + sum(
+                ((c.quantidade_usada * c.preco_pacote) / c.quantidade_pacote for c in compras_validadas),
+                Decimal("0"),
+            )
         )
         if custo_total_exato <= 0:
             return erro_no_pedido("O custo total da receita precisa ser maior que zero para entrar no cardápio.")
@@ -517,12 +582,7 @@ def _particionar_compras_ao_desfazer(
         if len(exatas) == 1:
             efetivar_ids.add(exatas[0].id)
             continue
-        pedido = palavras_busca(nome)
-        candidatas = [
-            c
-            for c in compras
-            if pedido and all(any(mesma_palavra(p, q) for q in palavras_busca(c.ingrediente)) for p in pedido)
-        ]
+        candidatas = buscar_por_nome(nome, compras, lambda c: c.ingrediente)
         if not candidatas:
             raise ErroPedido(f"{nome!r} não está entre as compras deste prato.")
         if len(candidatas) > 1:
@@ -708,8 +768,8 @@ def definir_preco(
         preco_dec = para_decimal(preco)
     except ValueError:
         return erro_no_pedido(f"O preço precisa ser um número, e veio {preco!r}.")
-    if preco_dec <= 0:
-        return erro_no_pedido("O preço precisa ser maior que zero.")
+    if preco_dec <= 0 or centavos(preco_dec) <= 0:
+        return erro_no_pedido("O preço precisa ser de pelo menos R$ 0,01.")
 
     prec = calcular_cmv_e_precos(prato.custo_total_exato, prato.porcoes_efetivas)
     preco_val, taxa, lucro, margem = avaliar_preco_escolhido(prec.cmv_por_porcao_exato, preco_dec)
@@ -733,7 +793,12 @@ def definir_preco(
             ),
         }
 
-    estado.definir_preco_prato(prato.nome, preco_val)
+    atualizado = estado.definir_preco_prato(prato.nome, preco_val)
+    if atualizado is None:
+        return {
+            "situacao": "prato_nao_aceito",
+            "motivo": f"{prato.nome!r} não está mais aceito no cardápio.",
+        }
     resposta: dict[str, Any] = {
         "situacao": "definido",
         "prato": prato.nome,

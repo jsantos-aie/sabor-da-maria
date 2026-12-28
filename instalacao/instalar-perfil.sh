@@ -1,28 +1,51 @@
 #!/usr/bin/env bash
 # Instala (ou reinstala) o perfil Sabor da Maria no Hermes a partir desta pasta.
 #
-# O Hermes recusa uma pasta que tenha links simbólicos, e o servidor/.venv tem vários.
-# Por isso a instalação parte de uma cópia limpa: os arquivos que o Git conhece, mais os
-# novos que ainda não foram ignorados. O que está no .gitignore fica de fora.
+# O Hermes recusa pastas que contenham links simbólicos (como servidor/.venv).
+# Por isso a instalação monta uma cópia limpa apenas com os caminhos de `distribution_owned`,
+# de forma portável em macOS e Linux (com ou sem .git).
 set -euo pipefail
 
-raiz="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
+raiz="$(cd "$(dirname "$0")/.." && pwd)"
 perfil="$HOME/.hermes/profiles/sabor-da-maria"
 copia="$(mktemp -d)"
 trap 'rm -rf "$copia"' EXIT
 
-git -C "$raiz" ls-files -co --exclude-standard -z \
-  | tar -C "$raiz" --null --ignore-failed-read -T - -cf - \
-  | tar -C "$copia" -xf -
+itens=(
+  distribution.yaml
+  SOUL.md
+  config.yaml
+  dados
+  plugins
+  servidor/pyproject.toml
+  servidor/uv.lock
+  servidor/.python-version
+  servidor/sabor
+)
+
+for item in "${itens[@]}"; do
+  origem="$raiz/$item"
+  destino="$copia/$item"
+  if [ ! -e "$origem" ]; then
+    echo "ERRO: item obrigatório ausente para instalação: $origem" >&2
+    exit 1
+  fi
+  mkdir -p "$(dirname "$destino")"
+  cp -R "$origem" "$destino"
+done
+
+# Remove artefatos efêmeros e eventuais links simbólicos acidentais.
+find "$copia" \( -name "__pycache__" -o -name "*.pyc" -o -name ".DS_Store" \) -exec rm -rf {} +
 
 hermes profile install "$copia" --alias --force -y
 
 # As conversas rodam em um processo do Hermes que fica em segundo plano e guarda a configuração
 # e o estado do servidor MCP. Sem pará-lo, a próxima conversa ainda usa a versão antiga.
-# Só é parado o processo avulso; um serviço instalado (hermes gateway install) fica como está.
 gateway_status="$(hermes gateway status 2>/dev/null || true)"
 if printf '%s\n' "$gateway_status" | grep -q "Running manually"; then
   hermes gateway stop
+elif printf '%s\n' "$gateway_status" | grep -Eqi "running|active"; then
+  echo "AVISO: há um serviço de gateway do Hermes ativo; reinicie-o para carregar o novo perfil/MCP." >&2
 fi
 
 # Deixa o ambiente do servidor pronto, para a primeira conversa não esperar o download.

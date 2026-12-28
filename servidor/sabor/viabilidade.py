@@ -29,6 +29,7 @@ from sabor.estado import (
     normalizar_chave,
 )
 from sabor.formatacao import (
+    buscar_por_nome,
     erro_na_planilha,
     erro_no_pedido,
     formatar_quantidade,
@@ -36,6 +37,8 @@ from sabor.formatacao import (
     origem_porcoes,
     remover_acentos,
 )
+
+_TOLERANCIA_QUANTIDADE = Decimal("1e-9")
 from sabor.medidas import ConversaoCaseira, ErroMedida, eh_a_gosto, resolver_unidade_ou_medida
 from sabor.unidades import GRAMA, MILILITRO, UNIDADE, ErroUnidade, interpretar_unidade, para_decimal
 
@@ -64,6 +67,14 @@ class ItemNoExtra:
     em_estoque: Decimal
     usar_do_extra: Decimal
     custo_unitario: Decimal
+    chave_extra: str = ""
+    fatias: tuple[tuple[Decimal, Decimal], ...] = ()
+
+    @property
+    def subtotal_exato(self) -> Decimal:
+        if self.fatias:
+            return sum((qtd * custo for qtd, custo in self.fatias), Decimal("0"))
+        return self.usar_do_extra * self.custo_unitario
 
 
 @dataclass(frozen=True)
@@ -117,42 +128,38 @@ def _inteiro_positivo(valor: object, nome_campo: str) -> Decimal:
     return dec
 
 
-_PISTAS_SIMPLES_EXIGENCIAS: tuple[tuple[tuple[str, ...], str, str], ...] = (
+_PISTAS_EXIGENCIAS: tuple[tuple[tuple[str, ...], str, str], ...] = (
     (("forno", "assado", "assada", "gratinado", "gratinada", "lasanha", "sufle"), "forno", "forno"),
     (("pressao",), "panela de pressão", "pressao"),
     (("airfryer",), "air fryer", "air fryer"),
     (("frito", "frita", "milanesa", "empanado", "empanada"), "fritura", "fritura"),
     (("liquidificador",), "liquidificador", "liquidificador"),
 )
+_ALTERNATIVAS_FORNO = frozenset({"panela", "pressao", "frigideira", "airfryer"})
 
 
 def _inferir_exigencias_do_nome(nome_prato: str) -> list[tuple[str, str]]:
-    """Rede de segurança determinística: extrai exigências inequívocas do nome do prato.
+    """Extrai exigências óbvias do nome do prato, respeitando negações e métodos alternativos."""
+    texto = re.sub(r"\bair\s+fryer\b", "airfryer", remover_acentos(nome_prato).lower())
+    palavras = re.findall(r"[a-z0-9]+", texto)
+    conjunto = set(palavras)
+    evita_forno = bool(conjunto & _ALTERNATIVAS_FORNO) and "forno" not in conjunto
+    evita_fritura = "airfryer" in conjunto
 
-    Respeita negações explícitas em qualquer posição do nome (ex.: 'Lasanha ... sem forno').
-    """
-    palavras = re.findall(r"[a-z0-9]+", remover_acentos(nome_prato).lower())
-    inferidas: list[tuple[str, str]] = []
-    vistas: set[str] = set()
+    inferidas: dict[str, str] = {}
     negadas: set[str] = set()
-
-    def _registrar_pista(rotulo: str, raiz: str, *, negada: bool) -> None:
-        if negada:
-            negadas.add(raiz)
-            return
-        if raiz not in vistas:
-            vistas.add(raiz)
-            inferidas.append((raiz, rotulo))
-
     for i, palavra in enumerate(palavras):
-        negada = i > 0 and palavras[i - 1] in ("sem", "nao")
-        if palavra == "air" and i + 1 < len(palavras) and palavras[i + 1] == "fryer":
-            _registrar_pista("air fryer", "air fryer", negada=negada)
-            continue
-        for pistas, rotulo, raiz in _PISTAS_SIMPLES_EXIGENCIAS:
-            if any(mesma_palavra(palavra, p) for p in pistas):
-                _registrar_pista(rotulo, raiz, negada=negada)
-    return [(raiz, rotulo) for raiz, rotulo in inferidas if raiz not in negadas]
+        negada = any(p in ("sem", "nao") for p in palavras[max(0, i - 2) : i])
+        for pistas, rotulo, raiz in _PISTAS_EXIGENCIAS:
+            if not any(mesma_palavra(palavra, p) for p in pistas):
+                continue
+            if not negada and ((raiz == "forno" and evita_forno) or (raiz == "fritura" and evita_fritura)):
+                continue
+            if negada:
+                negadas.add(raiz)
+            else:
+                inferidas.setdefault(raiz, rotulo)
+    return [(raiz, rotulo) for raiz, rotulo in inferidas.items() if raiz not in negadas]
 
 
 def _limpar_exigencias(exigencias: list[str], nome_prato: str = "") -> list[tuple[str, str]]:
@@ -256,9 +263,9 @@ def _agrupar_ingredientes(
             nome_alvo, base_alvo = achados[0].nome, achados[0].base
         else:
             nome_alvo = nome_pedido
-            chave_pedido = normalizar_chave(nome_pedido)
-            extras_mesmo_nome = [e for (c, _), e in extras.items() if c == chave_pedido]
-            base_alvo = extras_mesmo_nome[0].base if len(extras_mesmo_nome) == 1 else None
+            extras_mesmo_nome = buscar_por_nome(nome_pedido, extras.values(), lambda e: e.ingrediente)
+            bases_unicas = {e.base for e in extras_mesmo_nome}
+            base_alvo = next(iter(bases_unicas)) if len(bases_unicas) == 1 else None
 
         try:
             resolvida = resolver_unidade_ou_medida(
@@ -349,6 +356,42 @@ def _agrupar_ingredientes(
     return ausentes_agrupados, pendencias_ingredientes, agrupados, pesos_usados, conversoes_caseiras
 
 
+def _buscar_extra_correspondente(
+    extras: dict[tuple[str, str], EstoqueExtra],
+    nome: str,
+    base_desejada: str,
+    peso_salvo: PesoUnidade | None = None,
+) -> tuple[EstoqueExtra, Decimal, Decimal] | None:
+    """Encontra sobra em `estoque_extra` mesmo com plural/preposição diferente.
+
+    Devolve `(extra, disponivel_na_base_desejada, fator_para_base_extra)` onde
+    `qtd_na_base_extra = qtd_na_base_desejada * fator_para_base_extra`.
+    """
+    chave = normalizar_chave(nome)
+    exato = extras.get((chave, base_desejada))
+    if exato is not None and exato.quantidade > 0:
+        return exato, exato.quantidade, Decimal("1")
+
+    candidatos = [
+        e for e in buscar_por_nome(nome, extras.values(), lambda e: e.ingrediente) if e.quantidade > 0
+    ]
+    mesma_base = [e for e in candidatos if e.base == base_desejada]
+    if len(mesma_base) == 1:
+        extra = mesma_base[0]
+        return extra, extra.quantidade, Decimal("1")
+
+    if peso_salvo is not None:
+        outra_base = UNIDADE if base_desejada == GRAMA else (GRAMA if base_desejada == UNIDADE else None)
+        if outra_base is not None:
+            convertiveis = [e for e in candidatos if e.base == outra_base]
+            if len(convertiveis) == 1:
+                extra = convertiveis[0]
+                if base_desejada == GRAMA:
+                    return extra, extra.quantidade * peso_salvo.peso_g, Decimal("1") / peso_salvo.peso_g
+                return extra, extra.quantidade / peso_salvo.peso_g, peso_salvo.peso_g
+    return None
+
+
 def _alocar_estoques(
     ausentes_agrupados: dict[tuple[str, str], dict[str, Any]],
     agrupados: dict[str, dict[str, Any]],
@@ -359,23 +402,29 @@ def _alocar_estoques(
     no_extra: list[ItemNoExtra] = []
     falta_comprar: list[ItemFaltante] = []
 
-    for (chave_aus, base_aus), dados in ausentes_agrupados.items():
+    for (_chave_aus, base_aus), dados in ausentes_agrupados.items():
         necessario_aus: Decimal = dados["quantidade"]
-        extra = extras.get((chave_aus, base_aus))
+        achado = _buscar_extra_correspondente(extras, dados["ingrediente"], base_aus)
         usar_extra = Decimal("0")
-        if extra is not None and extra.quantidade > 0:
-            usar_extra = min(necessario_aus, extra.quantidade)
+        if achado is not None:
+            extra, disp_base, fator_extra = achado
+            usar_extra = min(necessario_aus, disp_base)
+            usar_na_base_extra = usar_extra * fator_extra
             no_extra.append(
                 ItemNoExtra(
                     ingrediente=dados["ingrediente"],
-                    base=base_aus,
-                    precisa=necessario_aus,
+                    base=extra.base,
+                    precisa=necessario_aus * fator_extra,
                     em_estoque=extra.quantidade,
-                    usar_do_extra=usar_extra,
+                    usar_do_extra=usar_na_base_extra,
                     custo_unitario=extra.custo_unitario,
+                    chave_extra=extra.ingrediente,
+                    fatias=extra.consumir_fifo(usar_na_base_extra),
                 )
             )
         restante = necessario_aus - usar_extra
+        if 0 < restante <= _TOLERANCIA_QUANTIDADE:
+            restante = Decimal("0")
         if restante > 0:
             motivo = (
                 "Tem sobra de compra anterior, mas não o suficiente."
@@ -392,6 +441,11 @@ def _alocar_estoques(
         peso_s = pesos_usados.get(nome_item)
 
         usar_despensa = min(necessario, estoque_comp) if estoque_comp > 0 else Decimal("0")
+        restante = necessario - usar_despensa
+        # Evita falta fantasma de "0 g" por dízima periódica (ex.: 1 - 200/300 × 300).
+        if 0 < restante <= _TOLERANCIA_QUANTIDADE:
+            usar_despensa = necessario
+            restante = Decimal("0")
         if usar_despensa > 0:
             if item.base == UNIDADE and base_comp == GRAMA and peso_s is not None:
                 usar_na_base_item = usar_despensa / peso_s.peso_g
@@ -410,23 +464,28 @@ def _alocar_estoques(
                 )
             )
 
-        restante = necessario - usar_despensa
         if restante > 0:
-            extra = extras.get((normalizar_chave(nome_item), base_comp))
+            achado = _buscar_extra_correspondente(extras, nome_item, base_comp, peso_salvo=peso_s)
             usar_extra = Decimal("0")
-            if extra is not None and extra.quantidade > 0:
-                usar_extra = min(restante, extra.quantidade)
+            if achado is not None:
+                extra, disp_base, fator_extra = achado
+                usar_extra = min(restante, disp_base)
+                usar_na_base_extra = usar_extra * fator_extra
                 no_extra.append(
                     ItemNoExtra(
                         ingrediente=nome_item,
-                        base=base_comp,
-                        precisa=restante,
+                        base=extra.base,
+                        precisa=restante * fator_extra,
                         em_estoque=extra.quantidade,
-                        usar_do_extra=usar_extra,
+                        usar_do_extra=usar_na_base_extra,
                         custo_unitario=extra.custo_unitario,
+                        chave_extra=extra.ingrediente,
+                        fatias=extra.consumir_fifo(usar_na_base_extra),
                     )
                 )
                 restante -= usar_extra
+            if 0 < restante <= _TOLERANCIA_QUANTIDADE:
+                restante = Decimal("0")
 
         if restante > 0:
             motivo = (
@@ -464,7 +523,7 @@ def registrar_resposta_cozinha(
     """Grava no SQLite o que a Dona Maria disse sobre equipamento, técnica, operação ou preferência."""
     estado = Estado(banco)
     try:
-        anterior = estado.buscar_resposta(item)
+        anterior = estado.buscar_resposta(item, categoria=categoria)
     except ValueError:
         anterior = None
     try:

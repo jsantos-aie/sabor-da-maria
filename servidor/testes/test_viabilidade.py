@@ -659,3 +659,84 @@ def test_avaliar_receita_infere_exigencias_inequivocas_do_nome_do_prato(tmp_path
     )
     assert lasanha_inviavel["situacao"] == "inviavel"
     assert not _tem_numero(lasanha_inviavel)
+
+
+def test_inferir_exigencias_nao_bloqueia_metodos_alternativos_sem_forno_ou_fritura(tmp_path):
+    banco = tmp_path / "sabor.db"
+    registrar_resposta_cozinha(banco, "equipamento", "forno", "nao", "Não tenho forno.")
+    registrar_resposta_cozinha(banco, "equipamento", "fogão", "sim", "Tenho fogão.")
+    registrar_resposta_cozinha(banco, "equipamento", "panela", "sim", "Tenho panela.")
+    registrar_resposta_cozinha(banco, "equipamento", "panela de pressão", "sim", "Tenho pressão.")
+    registrar_resposta_cozinha(banco, "equipamento", "frigideira", "sim", "Tenho frigideira.")
+    registrar_resposta_cozinha(banco, "equipamento", "air fryer", "sim", "Tenho air fryer.")
+    registrar_resposta_cozinha(banco, "preferencia", "fritura", "nao", "Não gosto de fritura.")
+
+    for nome, exigencias in (
+        ("Carne assada na panela de pressão", ["fogão", "panela de pressão"]),
+        ("Frango assado na panela", ["fogão", "panela"]),
+        ("Lasanha de frigideira", ["fogão", "frigideira"]),
+        ("Lasanha sem usar forno", ["fogão", "frigideira"]),
+        ("Batata frita na air fryer", ["air fryer"]),
+    ):
+        resp = avaliar_receita(
+            PLANILHA_REAL,
+            banco,
+            nome_prato=nome,
+            porcoes_receita=4,
+            ingredientes=[{"ingrediente": "batata", "quantidade": 500, "unidade": "g"}],
+            exigencias=exigencias,
+        )
+        assert resp["situacao"] == "viavel", (nome, resp)
+
+
+def test_sobra_extra_casa_plural_e_dizima_de_peso_nao_gera_falta_zero_g(tmp_path):
+    from sabor.cardapio import aceitar_prato
+
+    banco = tmp_path / "sabor.db"
+    registrar_resposta_cozinha(banco, "equipamento", "fogão", "sim", "Tenho fogão.")
+
+    # Compra "cogumelo" com sobra de 200 g; receita seguinte pede "cogumelos" -> aproveita sobra.
+    aceitar_prato(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Molho base",
+        porcoes_receita=2,
+        ingredientes=[{"ingrediente": "cogumelo", "quantidade": 100, "unidade": "g"}],
+        exigencias=["fogão"],
+        compras=[
+            {"ingrediente": "cogumelo", "quantidade_pacote": 300, "unidade": "g", "preco_pacote": 9.00}
+        ],
+    )
+    segunda = avaliar_receita(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Massa com cogumelos",
+        porcoes_receita=2,
+        ingredientes=[{"ingrediente": "cogumelos", "quantidade": 150, "unidade": "g"}],
+        exigencias=["fogão"],
+    )
+    assert segunda["situacao"] == "viavel"
+    assert segunda["falta_comprar"] == []
+
+    # Dízima periódica: cobertura 1 un = 300 g; prato 1 usa 200 g; prato 2 usa 100 g -> 0 faltantes.
+    registrar_peso_de_unidade(PLANILHA_REAL, banco, "cobertura de chocolate", 300, "g", "Tem 300 g.")
+    p1 = aceitar_prato(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Bolo 1",
+        porcoes_receita=2,
+        ingredientes=[{"ingrediente": "cobertura de chocolate", "quantidade": 200, "unidade": "g"}],
+        exigencias=["fogão"],
+    )
+    assert p1["situacao"] == "aceito"
+    p2 = avaliar_receita(
+        PLANILHA_REAL,
+        banco,
+        nome_prato="Bolo 2",
+        porcoes_receita=2,
+        ingredientes=[{"ingrediente": "cobertura de chocolate", "quantidade": 100, "unidade": "g"}],
+        exigencias=["fogão"],
+    )
+    assert p2["situacao"] == "viavel"
+    assert p2["falta_comprar"] == []
+

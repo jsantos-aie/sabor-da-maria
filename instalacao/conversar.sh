@@ -5,6 +5,7 @@ set -euo pipefail
 perfil="$HOME/.hermes/profiles/sabor-da-maria"
 servidor="$perfil/servidor"
 log_startup="$perfil/local/mcp_startup.log"
+env_file="$perfil/.env"
 
 if ! command -v uv >/dev/null 2>&1; then
   echo "ERRO: 'uv' não encontrado no PATH. Instale o uv antes de continuar." >&2
@@ -19,6 +20,24 @@ fi
 if [ ! -d "$servidor" ]; then
   echo "ERRO: perfil não instalado em $servidor. Rode ./instalacao/instalar-perfil.sh." >&2
   exit 1
+fi
+
+# Carrega somente variáveis SABOR_* do .env do perfil (sem eval/source), se não estiverem no ambiente.
+if [ -f "$env_file" ]; then
+  while IFS='=' read -r chave valor || [ -n "$chave" ]; do
+    chave="$(printf '%s' "$chave" | tr -d '[:space:]')"
+    case "$chave" in
+      SABOR_PLANILHA|SABOR_BANCO|SABOR_ORCAMENTO)
+        if [ -z "${!chave+x}" ]; then
+          valor="${valor%\"}"
+          valor="${valor#\"}"
+          valor="${valor%\'}"
+          valor="${valor#\'}"
+          export "$chave=$valor"
+        fi
+        ;;
+    esac
+  done < "$env_file"
 fi
 
 if ! uv run --directory "$servidor" --no-dev python -m sabor.servidor_mcp --check >/dev/null; then

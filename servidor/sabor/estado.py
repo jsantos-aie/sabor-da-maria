@@ -66,6 +66,13 @@ class PesoUnidade:
 
 
 @dataclass(frozen=True)
+class LoteExtra:
+    quantidade: Decimal
+    custo_unitario: Decimal
+    origem: str
+
+
+@dataclass(frozen=True)
 class EstoqueExtra:
     ingrediente: str
     base: str
@@ -73,6 +80,26 @@ class EstoqueExtra:
     custo_unitario: Decimal
     origem: str
     atualizado_em: str
+    lotes: tuple[LoteExtra, ...] = ()
+
+    def consumir_fifo(self, quantidade: Decimal) -> tuple[tuple[Decimal, Decimal], ...]:
+        """Devolve fatias (quantidade, custo_unitario) consumidas em ordem FIFO pura."""
+        if quantidade <= 0:
+            return ()
+        if not self.lotes:
+            return ((quantidade, self.custo_unitario),)
+        restante = quantidade
+        fatias: list[tuple[Decimal, Decimal]] = []
+        for lote in self.lotes:
+            if restante <= 0:
+                break
+            usar = min(lote.quantidade, restante)
+            if usar > 0:
+                fatias.append((usar, lote.custo_unitario))
+                restante -= usar
+        if restante > 0:
+            fatias.append((restante, self.custo_unitario))
+        return tuple(fatias)
 
 
 @dataclass(frozen=True)
@@ -131,12 +158,13 @@ class ItemPrato:
 
 _DDL = """
 CREATE TABLE IF NOT EXISTS respostas (
-    chave TEXT PRIMARY KEY,
+    chave TEXT NOT NULL,
     rotulo TEXT NOT NULL,
     categoria TEXT NOT NULL CHECK (categoria IN ('equipamento', 'tecnica', 'operacao', 'preferencia')),
     status TEXT NOT NULL CHECK (status IN ('sim', 'nao', 'com_ressalva')),
     frase_original TEXT NOT NULL,
-    atualizado_em TEXT NOT NULL
+    atualizado_em TEXT NOT NULL,
+    PRIMARY KEY (categoria, chave)
 );
 CREATE TABLE IF NOT EXISTS pesos_unidade (
     ingrediente TEXT PRIMARY KEY,
@@ -240,20 +268,25 @@ def _colunas(con: sqlite3.Connection, tabela: str) -> set[str]:
 
 
 def _migrar_esquema(con: sqlite3.Connection) -> None:
-    """Adiciona colunas novas e amplia categorias em bancos de etapas anteriores (idempotente)."""
+    """Adiciona colunas novas e amplia categorias/PK em bancos antigos (idempotente, dentro de transação)."""
     linha_resp = con.execute(
         "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'respostas'"
     ).fetchone()
-    if linha_resp is not None and "'preferencia'" not in (linha_resp["sql"] or ""):
+    sql_resp = (linha_resp["sql"] or "").lower() if linha_resp is not None else ""
+    if linha_resp is not None and (
+        "'preferencia'" not in sql_resp or "primary key (categoria, chave)" not in sql_resp
+    ):
+        con.execute("DROP TABLE IF EXISTS respostas_nova")
         con.execute(
             """
             CREATE TABLE respostas_nova (
-                chave TEXT PRIMARY KEY,
+                chave TEXT NOT NULL,
                 rotulo TEXT NOT NULL,
                 categoria TEXT NOT NULL CHECK (categoria IN ('equipamento', 'tecnica', 'operacao', 'preferencia')),
                 status TEXT NOT NULL CHECK (status IN ('sim', 'nao', 'com_ressalva')),
                 frase_original TEXT NOT NULL,
-                atualizado_em TEXT NOT NULL
+                atualizado_em TEXT NOT NULL,
+                PRIMARY KEY (categoria, chave)
             )
             """
         )
@@ -275,6 +308,7 @@ def _migrar_esquema(con: sqlite3.Connection) -> None:
         )
 
     if "id" not in _colunas(con, "estoque_extra"):
+        con.execute("DROP TABLE IF EXISTS estoque_extra_nova")
         con.execute(
             """
             CREATE TABLE estoque_extra_nova (
@@ -308,10 +342,22 @@ class Estado:
     def __init__(self, caminho: str | Path):
         self.caminho = Path(caminho)
         self.caminho.parent.mkdir(parents=True, exist_ok=True)
-        with closing(self._conectar()) as con:
-            with con:
-                con.executescript(_DDL)
+        with closing(sqlite3.connect(self.caminho, isolation_level=None)) as con:
+            con.row_factory = sqlite3.Row
+            con.execute("PRAGMA journal_mode=WAL")
+            con.execute("PRAGMA foreign_keys=ON")
+            con.execute("BEGIN IMMEDIATE")
+            try:
+                for comando in _DDL.split(";"):
+                    limpo = comando.strip()
+                    if limpo:
+                        con.execute(limpo)
                 _migrar_esquema(con)
+                con.execute("COMMIT")
+            except BaseException:
+                if con.in_transaction:
+                    con.execute("ROLLBACK")
+                raise
 
     def _conectar(self) -> sqlite3.Connection:
         con = sqlite3.connect(self.caminho)
@@ -372,9 +418,8 @@ class Estado:
                     """
                     INSERT INTO respostas (chave, rotulo, categoria, status, frase_original, atualizado_em)
                     VALUES (?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(chave) DO UPDATE SET
+                    ON CONFLICT(categoria, chave) DO UPDATE SET
                         rotulo = excluded.rotulo,
-                        categoria = excluded.categoria,
                         status = excluded.status,
                         frase_original = excluded.frase_original,
                         atualizado_em = excluded.atualizado_em
@@ -387,19 +432,32 @@ class Estado:
         self,
         item: str,
         con: sqlite3.Connection | None = None,
+        *,
+        categoria: str | Categoria | None = None,
     ) -> Resposta | None:
         if not str(item).strip():
             return None
         chave = normalizar_chave(item)
-        sql = (
-            "SELECT chave, rotulo, categoria, status, frase_original, atualizado_em "
-            "FROM respostas WHERE chave = ?"
-        )
+        if categoria is not None:
+            cat = categoria if isinstance(categoria, Categoria) else Categoria(str(categoria).strip().lower())
+            sql = (
+                "SELECT chave, rotulo, categoria, status, frase_original, atualizado_em "
+                "FROM respostas WHERE categoria = ? AND chave = ?"
+            )
+            params: tuple[str, ...] = (cat.value, chave)
+        else:
+            # Prioriza restrições físicas da cozinha sobre preferência quando ambas existem.
+            sql = (
+                "SELECT chave, rotulo, categoria, status, frase_original, atualizado_em "
+                "FROM respostas WHERE chave = ? "
+                "ORDER BY CASE WHEN categoria = 'preferencia' THEN 1 ELSE 0 END LIMIT 1"
+            )
+            params = (chave,)
         if con is not None:
-            linha = con.execute(sql, (chave,)).fetchone()
+            linha = con.execute(sql, params).fetchone()
         else:
             with closing(self._conectar()) as nova_con:
-                linha = nova_con.execute(sql, (chave,)).fetchone()
+                linha = nova_con.execute(sql, params).fetchone()
         if linha is None:
             return None
         return Resposta(
@@ -564,6 +622,7 @@ class Estado:
             if qtd_lote <= 0:
                 continue
             custo_lote = para_decimal(linha["custo_unitario"])
+            lote_disp = LoteExtra(quantidade=qtd_lote, custo_unitario=custo_lote, origem=linha["origem"])
             bucket = agrupados.get(chave)
             if bucket is None:
                 agrupados[chave] = {
@@ -573,18 +632,22 @@ class Estado:
                     "valor_total": qtd_lote * custo_lote,
                     "origem": linha["origem"],
                     "atualizado_em": linha["atualizado_em"],
+                    "lotes": [lote_disp],
                 }
             else:
                 bucket["quantidade"] = bucket["quantidade"] + qtd_lote  # type: ignore[operator]
                 bucket["valor_total"] = bucket["valor_total"] + qtd_lote * custo_lote  # type: ignore[operator]
                 bucket["origem"] = linha["origem"]
                 bucket["atualizado_em"] = linha["atualizado_em"]
+                bucket["lotes"].append(lote_disp)  # type: ignore[union-attr]
 
         disponiveis: dict[tuple[str, str], EstoqueExtra] = {}
         for chave, bucket in agrupados.items():
             qtd_total = bucket["quantidade"]
             valor_total = bucket["valor_total"]
+            lotes = bucket["lotes"]
             assert isinstance(qtd_total, Decimal) and isinstance(valor_total, Decimal)
+            assert isinstance(lotes, list)
             disponiveis[chave] = EstoqueExtra(
                 ingrediente=str(bucket["ingrediente"]),
                 base=str(bucket["base"]),
@@ -592,6 +655,7 @@ class Estado:
                 custo_unitario=valor_total / qtd_total,
                 origem=str(bucket["origem"]),
                 atualizado_em=str(bucket["atualizado_em"]),
+                lotes=tuple(lotes),
             )
         return disponiveis
 
@@ -672,32 +736,10 @@ class Estado:
         base: str,
         quantidade: Decimal,
         *,
-        compra_id: int | None = None,
+        compra_id: int,
     ) -> None:
-        if compra_id is not None:
-            con.execute("DELETE FROM estoque_extra WHERE compra_id = ?", (compra_id,))
-            return
-        chave_norm = normalizar_chave(ingrediente)
-        lotes = con.execute(
-            "SELECT id, quantidade FROM estoque_extra WHERE ingrediente = ? AND base = ? ORDER BY id DESC",
-            (chave_norm, base),
-        ).fetchall()
-        restante = quantidade
-        agora = _agora_utc()
-        for lote in lotes:
-            if restante <= 0:
-                break
-            qtd_lote = para_decimal(lote["quantidade"])
-            if qtd_lote <= restante:
-                con.execute("DELETE FROM estoque_extra WHERE id = ?", (lote["id"],))
-                restante -= qtd_lote
-            else:
-                nova_qtd = qtd_lote - restante
-                con.execute(
-                    "UPDATE estoque_extra SET quantidade = ?, atualizado_em = ? WHERE id = ?",
-                    (str(nova_qtd), agora, lote["id"]),
-                )
-                restante = Decimal("0")
+        del ingrediente, base, quantidade
+        con.execute("DELETE FROM estoque_extra WHERE compra_id = ?", (compra_id,))
 
     def pratos_dependentes_de_extra(
         self,

@@ -336,3 +336,33 @@ def test_migracao_idempotente_estoque_extra_legado(tmp_path):
     # Reabrir continua idempotente.
     reaberto = Estado(banco)
     assert reaberto.estoque_extra_disponivel()[("creme de leite", "g")].quantidade == Decimal("300")
+
+
+def test_respostas_pk_composta_separa_equipamento_e_preferencia(tmp_path):
+    banco = tmp_path / "pk_antiga.db"
+    with sqlite3.connect(banco) as con:
+        con.executescript(
+            """
+            CREATE TABLE respostas (
+                chave TEXT PRIMARY KEY,
+                rotulo TEXT NOT NULL,
+                categoria TEXT NOT NULL CHECK (categoria IN ('equipamento', 'tecnica', 'operacao', 'preferencia')),
+                status TEXT NOT NULL CHECK (status IN ('sim', 'nao', 'com_ressalva')),
+                frase_original TEXT NOT NULL,
+                atualizado_em TEXT NOT NULL
+            );
+            INSERT INTO respostas VALUES ('forno', 'forno', 'equipamento', 'sim', 'Tenho forno.', '2026-12-26T00:00:00+00:00');
+            """
+        )
+
+    estado = Estado(banco)
+    estado.registrar_resposta("preferencia", "forno", "nao", "Prefiro evitar forno hoje.")
+
+    equip = estado.buscar_resposta("forno", categoria="equipamento")
+    pref = estado.buscar_resposta("forno", categoria="preferencia")
+    assert equip is not None and equip.status.value == "sim"
+    assert pref is not None and pref.status.value == "nao"
+    # Sem categoria explícita, prioriza restrição física da cozinha.
+    geral = estado.buscar_resposta("forno")
+    assert geral is not None and geral.categoria.value == "equipamento"
+

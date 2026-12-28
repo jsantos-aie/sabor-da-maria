@@ -2,9 +2,13 @@
 
 import re
 import unicodedata
+from collections.abc import Callable, Iterable
 from decimal import Decimal
+from typing import TypeVar
 
 from sabor.dinheiro import numero
+
+T = TypeVar("T")
 
 _PALAVRAS_VAZIAS = frozenset({"de", "da", "do", "das", "dos", "em", "a", "o", "e"})
 
@@ -44,6 +48,22 @@ def _plurais_possiveis(sing: str) -> set[str]:
 def mesma_palavra(a: str, b: str) -> bool:
     """Igual, ou singular e plural (regular ou irregular comum) da mesma palavra."""
     return a == b or b in _plurais_possiveis(a) or a in _plurais_possiveis(b)
+
+
+def buscar_por_nome(nome: str, itens: Iterable[T], obter_nome: Callable[[T], str]) -> list[T]:
+    """Busca itens por palavras-chave relevantes: primeiro match exato, depois por inclusão."""
+    pedido = palavras_busca(nome)
+    if not pedido:
+        return []
+    lista = list(itens)
+    exatos = [item for item in lista if palavras_busca(obter_nome(item)) == pedido]
+    if exatos:
+        return exatos
+    return [
+        item
+        for item in lista
+        if all(any(mesma_palavra(p, q) for q in palavras_busca(obter_nome(item))) for p in pedido)
+    ]
 
 
 def formatar_quantidade(valor: Decimal, base: str) -> str:

@@ -11,20 +11,30 @@ import re
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+_NUM_PATTERN = r"(?:\d{1,3}(?:\.\d{3})+(?:,\d{1,6})?|\d+(?:[.,]\d{1,6})?)"
+
 _RE_VALOR_MONETARIO = re.compile(
-    r"(?:"
-    r"R\$\s*-?\s*(?P<rs>\d{1,3}(?:\.\d{3})+(?:,\d{1,6})?|\d+(?:[.,]\d{1,6})?)"
-    r"|"
-    r"(?<!\w)(?P<reais>\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)\s+rea(?:is|l)\b"
-    r")",
+    rf"(?:"
+    rf"R\$\s*-?\s*(?P<rs>{_NUM_PATTERN})"
+    rf"|"
+    rf"(?<!\w)(?P<reais>{_NUM_PATTERN})\s+rea(?:is|l)\b"
+    rf")",
     re.IGNORECASE,
 )
 
 # Números com exatamente duas casas decimais após vírgula ditos pela própria usuária
 # (ex.: "posso cobrar 12,50?"). Nunca autoriza inteiros soltos ("4 porções", "500 g").
 _RE_DECIMAL_BR_USUARIO = re.compile(r"(?<!\w)(\d{1,3}(?:\.\d{3})*,\d{2})(?!\w)")
-_RE_MILHAR_INTEIRO = re.compile(r"^\d{1,3}(?:\.\d{3})+$")
+_RE_MILHAR_INTEIRO = re.compile(r"^[1-9]\d{0,2}(?:\.\d{3})+$")
 _RE_UNTRUSTED = re.compile(r"<untrusted_tool_result[^>]*>(.*?)</untrusted_tool_result>", re.S)
+
+_TOOLS_EXTERNAS_AUTORIZADAS = frozenset({"web_search"})
+
+
+def tool_autoriza_valores(tool_name: str) -> bool:
+    """Autoriza `mcp__sabor__*` (domínio) e `web_search` (estimativa de preço); nunca `web_extract`."""
+    nome = (tool_name or "").strip()
+    return nome.startswith("mcp__sabor__") or nome in _TOOLS_EXTERNAS_AUTORIZADAS
 
 
 def _parse_numero_br(texto: str) -> Decimal | None:
@@ -32,8 +42,13 @@ def _parse_numero_br(texto: str) -> Decimal | None:
     bruto = (texto or "").strip()
     if not bruto:
         return None
-    if "," in bruto:
-        normalizado = bruto.replace(".", "").replace(",", ".")
+    if "," in bruto and "." in bruto:
+        if bruto.rfind(",") > bruto.rfind("."):
+            normalizado = bruto.replace(".", "").replace(",", ".")
+        else:
+            normalizado = bruto.replace(",", "")
+    elif "," in bruto:
+        normalizado = bruto.replace(",", ".")
     elif _RE_MILHAR_INTEIRO.match(bruto):
         normalizado = bruto.replace(".", "")
     else:
@@ -51,7 +66,7 @@ def extrair_valores_monetarios(texto: str) -> list[tuple[str, Decimal]]:
         numero_str = match.group("rs") or match.group("reais")
         valor = _parse_numero_br(numero_str)
         if valor is not None:
-            achados.append((match.group(0), valor))
+            achados.append((match.group(0).strip(), valor))
     return achados
 
 
@@ -82,8 +97,8 @@ def _coletar_autorizados_recursivo(obj: Any, destino: set[Decimal], *, profundid
     if profundidade > 6:
         return
     if isinstance(obj, dict):
-        for v in obj.values():
-            _coletar_autorizados_recursivo(v, destino, profundidade=profundidade + 1)
+        for valor in obj.values():
+            _coletar_autorizados_recursivo(valor, destino, profundidade=profundidade + 1)
         return
     if isinstance(obj, (list, tuple)):
         for item in obj:
@@ -92,14 +107,21 @@ def _coletar_autorizados_recursivo(obj: Any, destino: set[Decimal], *, profundid
     if not isinstance(obj, str):
         return
 
-    for _, valor in extrair_valores_monetarios(obj):
-        destino.add(valor)
-
-    # Desembrulha envelopes <untrusted_tool_result> e JSON escapado (ex.: {"result": "..."}).
+    # Desembrulha envelopes <untrusted_tool_result> (mesmo com preâmbulo do Hermes).
     candidato = obj.strip()
     match_untrusted = _RE_UNTRUSTED.search(candidato)
     if match_untrusted:
-        _coletar_autorizados_recursivo(match_untrusted.group(1).strip(), destino, profundidade=profundidade + 1)
+        interno = match_untrusted.group(1).strip()
+        bloco_json = re.search(r"\{.*\}|\[.*\]", interno, re.S)
+        if bloco_json:
+            try:
+                parsed = json.loads(bloco_json.group(0))
+            except (ValueError, TypeError):
+                pass
+            else:
+                _coletar_autorizados_recursivo(parsed, destino, profundidade=profundidade + 1)
+                return
+        _coletar_autorizados_recursivo(interno, destino, profundidade=profundidade + 1)
         return
 
     if (candidato.startswith("{") and candidato.endswith("}")) or (
@@ -108,21 +130,27 @@ def _coletar_autorizados_recursivo(obj: Any, destino: set[Decimal], *, profundid
         try:
             parsed = json.loads(candidato)
         except (ValueError, TypeError):
+            pass
+        else:
+            _coletar_autorizados_recursivo(parsed, destino, profundidade=profundidade + 1)
             return
-        _coletar_autorizados_recursivo(parsed, destino, profundidade=profundidade + 1)
+
+    for _, valor in extrair_valores_monetarios(obj):
+        destino.add(valor)
 
 
 def extrair_autorizados_payload(payload: Any) -> set[Decimal]:
-    """Extrai todos os valores monetários devolvidos por uma ferramenta (JSON ou texto)."""
+    """Extrai todos os valores monetários devolvidos por uma ferramenta confiável."""
     autorizados: set[Decimal] = set()
     _coletar_autorizados_recursivo(payload, autorizados)
     return autorizados
 
 
 def extrair_autorizados_historico(conversation_history: Any, user_message: str = "") -> set[Decimal]:
-    """Reconstrói valores autorizados a partir de mensagens `user` e `tool`.
+    """Reconstrói valores autorizados a partir de `user` e tools permitidas (`mcp__sabor__*` e `web_search`).
 
-    Mensagens `assistant` e `system` são ignoradas para impedir auto-autorização de alucinações.
+    Mensagens `assistant`, `system` e retornos de `web_extract` são ignorados para impedir
+    auto-autorização de alucinações ou de texto externo não confiável.
     """
     autorizados = extrair_autorizados_usuario(user_message)
     if not isinstance(conversation_history, (list, tuple)):
@@ -134,7 +162,9 @@ def extrair_autorizados_historico(conversation_history: Any, user_message: str =
         if role == "user":
             autorizados |= extrair_autorizados_usuario(_extrair_texto_de_content(msg.get("content")))
         elif role == "tool":
-            autorizados |= extrair_autorizados_payload(msg.get("content"))
+            nome_tool = str(msg.get("name") or msg.get("tool_name") or "")
+            if tool_autoriza_valores(nome_tool):
+                autorizados |= extrair_autorizados_payload(msg.get("content"))
     return autorizados
 
 
