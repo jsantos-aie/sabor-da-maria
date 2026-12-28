@@ -21,7 +21,7 @@ if [ ! -d "$servidor" ]; then
   exit 1
 fi
 
-if ! uv run --project "$servidor" --no-dev python -m sabor.servidor_mcp --check >/dev/null; then
+if ! uv run --directory "$servidor" --no-dev python -m sabor.servidor_mcp --check >/dev/null; then
   echo "ERRO: preflight do servidor MCP falhou. Corrija a causa acima antes de conversar." >&2
   exit 1
 fi

@@ -3,7 +3,7 @@
 set -euo pipefail
 
 echo "== Preflight do servidor MCP"
-uv run --project "$HOME/.hermes/profiles/sabor-da-maria/servidor" --no-dev python -m sabor.servidor_mcp --check
+uv run --directory "$HOME/.hermes/profiles/sabor-da-maria/servidor" --no-dev python -m sabor.servidor_mcp --check
 
 echo
 echo "== Servidor MCP"

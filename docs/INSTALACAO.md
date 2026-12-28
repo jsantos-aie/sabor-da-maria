@@ -77,7 +77,7 @@ Preencha `ANTHROPIC_API_KEY` (nunca entra no Git). O modelo padrão é `claude-h
 ./instalacao/conversar.sh chat -q "Quanto me custam 200 g de frango?" --oneshot
 
 # Preflight isolado do servidor MCP (sem abrir o Hermes)
-uv run --project ~/.hermes/profiles/sabor-da-maria/servidor --no-dev python -m sabor.servidor_mcp --check
+uv run --directory ~/.hermes/profiles/sabor-da-maria/servidor --no-dev python -m sabor.servidor_mcp --check
 
 # Alias direto do Hermes (pula a checagem prévia)
 sabor-da-maria
