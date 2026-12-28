@@ -24,3 +24,13 @@ if [ -n "$outras" ]; then
   exit 1
 fi
 echo "Apenas 'web' (busca e leitura de páginas) + servidor MCP 'sabor'."
+
+echo
+echo "== Plugin de guardrail financeiro"
+plugins_plain="$(sabor-da-maria plugins list --plain --no-bundled 2>/dev/null || true)"
+if ! printf '%s\n' "$plugins_plain" | grep -Eq '^enabled[[:space:]]+.*[[:space:]]guardrail-financeiro$'; then
+  echo "$plugins_plain"
+  echo "ERRO: plugin 'guardrail-financeiro' não está instalado e habilitado no perfil."
+  exit 1
+fi
+echo "OK: plugin 'guardrail-financeiro' habilitado."
