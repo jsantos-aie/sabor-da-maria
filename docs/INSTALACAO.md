@@ -117,7 +117,7 @@ cd ~/.hermes/hermes-agent && UV_NO_CONFIG=1 uv audit --frozen
 
 No `hermes doctor`, avisos de Chromium, `computer_use` e chaves opcionais (Discord, X, geração de imagem) são esperados.
 
-Situação em 2026-12-27 (fechamento da etapa 6):
+Situação em 2026-12-28 (fechamento da etapa 7 — instalação limpa validada em clone zerado):
 
 | Onde | Resultado |
 | :--- | :--- |
@@ -134,7 +134,7 @@ O `uv audit --frozen` do Hermes também aponta `pypdf` e `transformers`, que sã
 | Hermes Agent | 1.1.1 (2026.9.24), canal stable |
 | `uv` | 0.14.0 |
 | Python (servidor) | 3.14 |
-| Perfil `sabor-da-maria` | `0.6.0` |
+| Perfil `sabor-da-maria` | `1.0.0` |
 | Modelo (padrão) | `claude-haiku-5-5` (API da Anthropic) |
 | `mcp` | 2.4.1 |
 | `openpyxl` | 3.1.5 |

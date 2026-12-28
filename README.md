@@ -4,7 +4,7 @@ Consultora de cardápio e precificação para delivery construída sobre o [Herm
 
 **Princípio central: o modelo conversa; o código decide.** O LLM interpreta pedidos, pesquisa receitas na web e explica resultados em português simples. Toda conta, conversão de unidade, trava de viabilidade, reserva de estoque e cálculo de preço sai de domínio determinístico em Python (`Decimal`).
 
-> Etapas **1–6 de 7** concluídas (`v0.6.0`, **229 testes offline**, **12 ADRs**). Pendente: instalação em máquina limpa + vídeo (etapa 7).
+> Etapas **1–6 concluídas + instalação limpa validada** (`v1.0.0`, **233 testes offline**, **12 ADRs**). Pendente apenas o vídeo demo (etapa 7).
 
 ---
 
@@ -45,9 +45,9 @@ Os cinco eixos exigidos pelo desafio — contexto, modelo, ferramentas/MCP, mem�
 | `consultar_despensa` | Custo unitário exato (`R1`), recusa sem peso (`R2`), reservas, `estoque_extra` e medidas caseiras |
 | `registrar_peso_unidade` | Converte `g`/`kg` em Python, recusa volume (`ml`/`L`) e persiste com frase original |
 | `registrar_resposta` | Estados fechados (`sim`/`nao`/`com_ressalva`) em `equipamento`/`tecnica`/`operacao`/`preferencia` |
-| `avaliar_receita` | `R3`/`R4`: exige `exigencias`, valida `url_receita` e devolve `cozinha_ja_registrada` (anti-repetição) |
+| `avaliar_receita` | `R3`/`R4`: exige `exigencias`, infere pistas inequívocas do nome (respeitando `"sem forno"`), valida `url_receita` e devolve `cozinha_ja_registrada` |
 | `aceitar_prato` | Transação única `BEGIN IMMEDIATE`, trava de orçamento (`R8`), sobras e flag `estimativa` |
-| `desfazer_prato` | Devolve estoque/saldo; se `ja_comprou=true`, gasto fica e pacote vira `estoque_extra` |
+| `desfazer_prato` | Devolve estoque/saldo; `ja_comprou` (tudo/nada) ou `compras_ja_feitas` (parcial); pacote comprado vira `estoque_extra` |
 | `calcular_precos` | Só prato aceito; CMV pela fração usada (`R5`/`R6`), `ROUND_CEILING` (`R9`) e 3 margens (`R10`) |
 | `definir_preco` | Bloqueia preço abaixo do mínimo sem `confirmar_prejuizo=true` |
 | `consultar_cardapio` | Resumo único do SQLite: pratos, URLs, compras estimadas, saldo, sobras, cozinha e preferências |
@@ -83,15 +83,14 @@ Transcrições extraídas do `state.db` da VPS: [etapa 2](docs/conversas-etapa-2
 ## Testes e instalação
 
 ```bash
-cd servidor && uv run pytest   # 229 testes offline (~21 s): domínio + protocolo MCP stdio + harness
+cd servidor && uv run pytest   # 233 testes offline (~24 s): domínio + protocolo MCP stdio + harness
 ```
 
 Instalação do Hermes, patch de segurança, variáveis opcionais (`SABOR_PLANILHA`, `SABOR_BANCO`, `SABOR_ORCAMENTO`) e auditorias: [docs/INSTALACAO.md](docs/INSTALACAO.md). Escopo e roadmap: [docs/PRD.md](docs/PRD.md).
 
 ## Limitações conhecidas
 
-- **Fronteira prompt × código ([ADR-0012](docs/adr/0012-escolha-do-modelo-e-fronteira-do-fluxo.md)):** o código trava quando chamado, mas a completude semântica de `exigencias`, a interpretação de confirmação e não multiplicar `custo_unitario` de cabeça no texto livre ainda dependem do modelo (0 ocorrências no Haiku e Sonnet; mitigável futuramente omitindo `custo_unitario` na listagem geral e validando `R$` pós-resposta).
+- **Fronteira prompt × código ([ADR-0012](docs/adr/0012-escolha-do-modelo-e-fronteira-do-fluxo.md)):** nomes genéricos sem pista de equipamento (ex.: *"Prato da casa"*) e abstenção de conta de cabeça no texto livre ainda dependem do modelo (0 ocorrências no Haiku e Sonnet; não acoplamos `post_llm_call` via `~/.hermes/plugins/` para manter a entrega 100% *profile-only*).
 - **Canal único e perfil fixo:** `config.yaml` assume `cli`, `~/.hermes` e perfil `sabor-da-maria`; outro canal (ex.: Telegram) exige replicar `platform_toolsets` e isolar estado/upload do `.xlsx`.
 - **Falha silenciosa do MCP:** se o servidor não subir, pode ocorrer `malformed_tool_call` sem causa clara (`instalacao/conferir-perfil.sh` diagnostica).
 - **Single-user:** `local/sabor.db` é local; apagar a pasta perde o histórico e trocar de planilha exige zerá-lo.
-- **Instalação limpa e vídeo:** ainda não repetido em máquina do zero nem gravado (etapa 7).

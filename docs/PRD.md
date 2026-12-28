@@ -239,9 +239,9 @@ Cada conversa roda mais de uma vez, porque o modelo varia. As críticas precisam
 
 ## Etapa 7: entrega
 
-- README: o que o Hermes já resolvia, o que foi construído, cada decisão com o que ela custa, e o que ainda falha.
-- Instalação testada em uma pasta limpa, só com os passos do README.
-- Vídeo com uma conversa em que o agente **recusa** um prato, e não só o caminho feliz.
+- [x] README: o que o Hermes já resolvia, o que foi construído, cada decisão com o que ela custa, e o que ainda falha.
+- [x] Instalação testada em uma pasta limpa (`git clone` zerado na VPS seguindo `docs/INSTALACAO.md`, `233 passed`, `conferir-perfil.sh` e `--oneshot` com `claude-haiku-5-5`).
+- [ ] Vídeo com uma conversa em que o agente **recusa** um prato, e não só o caminho feliz.
 
 ---
 
@@ -262,6 +262,6 @@ Vários agentes, fila, nuvem, login, aplicativo próprio e controle de vendas. �
 
 ## 7. Em aberto
 
-Nenhuma decisão arquitetural em aberto. A escolha do modelo foi fechada na etapa 6 ([avaliacao-etapa-6.md](avaliacao-etapa-6.md), [ADR-0012](adr/0012-escolha-do-modelo-e-fronteira-do-fluxo.md)); resta apenas a etapa 7 (instalação em máquina limpa e vídeo).
+Nenhuma decisão arquitetural em aberto. Instalação em pasta limpa validada (`v1.0.0`); resta apenas tornar o repositório público e gravar o vídeo demo.
 
 *(As decisões sobre equipamento com ressalva e porções por prato foram fechadas no [ADR-0007](adr/0007-viabilidade-com-ressalva-e-porcoes.md).)*

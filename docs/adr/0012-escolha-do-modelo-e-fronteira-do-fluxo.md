@@ -24,7 +24,7 @@ Além da escolha do modelo, as falhas do `gemini-3-flash-preview` (`R2 C1` e `R2
 3. **Reconhecer explicitamente a fronteira onde o modelo ainda importa:** o código garante tudo que passa pelas ferramentas, mas não impede sozinho que um modelo mais fraco:
    - interprete uma descrição da receita como confirmação de equipamento (`Flash R2 C1`);
    - leia `custo_unitario` na listagem da despensa e multiplique de cabeça no texto final (`Flash R2/R3 C2`);
-   - **omita um equipamento/técnica da lista `exigencias`** (o código recusa lista vazia, mas não sabe semanticamente que uma lasanha exige `forno` se o modelo enviar apenas `["panela"]`).
+   - **omita um equipamento/técnica da lista `exigencias` em pratos com nome genérico** (ex.: *"Prato da casa"*). Para nomes com pista inequívoca (`lasanha`, `assado`, `gratinado`, `suflê`, `pressão`, `air fryer`, `frito`, `milanesa`, `empanado`, `liquidificador`), `viabilidade.py` agora aplica uma rede de segurança determinística — respeitando negações explícitas como *"sem forno"*.
 
 ## O que custa
 
@@ -37,7 +37,7 @@ Além da escolha do modelo, as falhas do `gemini-3-flash-preview` (`R2 C1` e `R2
 - Feedback de usuárias apontar necessidade de tom mais elaborado → trocar apenas `model.default` para `claude-sonnet-5-6` em [config.yaml](../../config.yaml), sem alterar código.
 - Necessidade de operar com modelos menos disciplinados ou em ambiente regulado → implementar os dois guardrails identificados (mantidos fora do código atual para preservar fidelidade ao benchmark):
   1. **Omitir `custo_unitario` na listagem sem quantidade de `consultar_despensa`:** retornar valores em `R$` somente quando `quantidade` e `unidade` forem informados, removendo o gatilho para multiplicação de cabeça.
-  2. **Validador determinístico pós-resposta:** comparar todo `R$` escrito pelo modelo contra os outputs MCP da sessão e bloquear/regenerar se houver valor não-groundeado.
+  2. **Validador determinístico pós-resposta:** comparar todo `R$` escrito pelo modelo contra os outputs MCP da sessão e bloquear/regenerar se houver valor não-groundeado. (O Hermes 1.1.1 oferece o hook `post_llm_call` via `~/.hermes/plugins/`, mas não o acoplamos intencionalmente para manter a solução 100% *profile-only* via `distribution_owned`, já que o Haiku zerou C2 nos evals.)
 
 ## Alternativas descartadas
 
