@@ -13,7 +13,8 @@ A memória nativa do Hermes é texto livre escrito pelo modelo, e não serve par
 ## Decisão
 
 - **Planilha somente leitura:** versionada no Git como fonte original da compra. Nunca é modificada pelo servidor.
-- **SQLite em `local/sabor.db`:** fora do Git e preservado pelo `hermes profile install --force`. Acessado apenas pelo servidor MCP, com `TEXT` para valores decimais (nunca `REAL`/`float`).
+- **SQLite em `local/sabor.db` (7 tabelas):** `respostas` (PK composta `(categoria, chave)` separando restrições físicas de `preferencia`), `pesos_unidade`, `pratos`, `reservas_estoque`, `compras_prato`, `itens_prato` e `estoque_extra`. Fora do Git e preservado pelo `hermes profile install --force`. Acessado apenas pelo servidor MCP, com `TEXT` para valores decimais (nunca `REAL`/`float`), `Estado.leitura()` agrupando consultas na mesma conexão e `BEGIN IMMEDIATE` nas transações de escrita.
+- **Esquema versionado sem write lock em leituras:** `Estado.__init__` verifica `PRAGMA user_version` e a presença das 7 tabelas antes de abrir transação de escrita; só executa DDL/migração (`_migrar_esquema`) na criação ou atualização do banco (sem cache global de caminhos em memória, evitando erro quando um `.db` é apagado e recriado no mesmo path).
 - **Ausência ≠ negação:** não haver linha em `respostas` significa "ninguém perguntou", distinto de `status = 'nao'`.
 - **Peso de unidade persistido e convertido em código:** `registrar_peso_unidade` recebe `peso` e `unidade` (`g`/`kg`) exatamente como ela disse, converte em Python (`unidades.py`) e grava em `pesos_unidade` com a frase original. `consultar_despensa` e `avaliar_receita` passam a ler esse peso automaticamente, eliminando a conversão `"1 kg → 1000"` que antes acontecia no modelo.
 

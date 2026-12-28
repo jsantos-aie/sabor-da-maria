@@ -235,12 +235,12 @@ Cada conversa roda mais de uma vez, porque o modelo varia. As críticas precisam
 **Pronto quando:**
 
 - [x] Bateria repetida (3 rodadas × 6 cenários) executada nos 4 modelos via `avaliacao/rodar_etapa6.py`, auditando SQLite, tool calling e texto final ([avaliacao-etapa-6.md](avaliacao-etapa-6.md)).
-- [x] Modelo escolhido (`claude-haiku-5-5`, [ADR-0012](adr/0012-escolha-do-modelo-e-fronteira-do-fluxo.md)) passou `18/18` (`15/15` críticos, `0` erros de tool calling, `US$ 0,0173`), manteve `18/18` após o hardening (`10,61 s`, `US$ 0,0196`) e com o guardrail financeiro ativo (`12,36 s`, `US$ 0,0192`, `0` bloqueios indevidos).
+- [x] Modelo escolhido (`claude-haiku-5-5`, [ADR-0012](adr/0012-escolha-do-modelo-e-fronteira-do-fluxo.md)) passou `18/18` (`15/15` críticos, `0` erros de tool calling, `US$ 0,0173`), manteve `18/18` após o hardening (`10,61 s`, `US$ 0,0196`) e com o guardrail financeiro ativo (`cedfe98`: `12,36 s`, `US$ 0,0192`). Na revalidação final pós-auditoria (`7b443d7`, bloqueando `web_extract`), marcou `17/18` (`0` erros de tool, `0` falsos positivos, `1` verdadeiro positivo em `R1 C4` barrando `R$ 1,00` da página maliciosa, `10,4 s`, `US$ 0,0186`), além de 1 conversa ponta a ponta real auditada (6 turnos, `US$ 0,0104`).
 
 ## Etapa 7: entrega
 
 - [x] README: o que o Hermes já resolvia, o que foi construído, cada decisão com o que ela custa, e o que ainda falha.
-- [x] Instalação testada em uma pasta limpa (`git clone` zerado na VPS seguindo `docs/INSTALACAO.md`, `233 passed` no fechamento da `v1.0.0`, `236 passed` após preflight MCP, `243 passed` após guardrail financeiro em duas camadas, `conferir-perfil.sh` e `--oneshot` com `claude-haiku-5-5`).
+- [x] Instalação testada em uma pasta limpa (`git clone` zerado na VPS seguindo `docs/INSTALACAO.md`, `263 passed` no fechamento final `7b443d7`, `conferir-perfil.sh`, `plugins validate` e conversa ponta a ponta com `claude-haiku-5-5`).
 - [ ] Vídeo com uma conversa em que o agente **recusa** um prato, e não só o caminho feliz.
 
 ---
@@ -253,13 +253,13 @@ Vários agentes, fila, nuvem, login, aplicativo próprio e controle de vendas. �
 
 | Decisão | Por quê | O que custa | Mudaria quando |
 | :--- | :--- | :--- | :--- |
-| Perfil do Hermes, sem fork | É a forma de customizar que o projeto oferece | Dependo do que ele permite configurar | Precisar mexer dentro do laço |
+| Perfil do Hermes, sem fork nem patches | É a forma de customizar que o projeto oferece; zero patches aplicados no Hermes | Dependo do que ele permite configurar | Precisar mexer dentro do laço |
 | Regras em um servidor MCP | Testo sem modelo, e a trava não depende do prompt | Um processo a mais | O projeto deixar de usar MCP |
 | Estado no SQLite, e não na memória do Hermes | A memória é texto que o modelo escreve. Saldo precisa ser exato | Um banco para criar e migrar | Houver mais de uma pessoa usando |
 | Um agente só | Uma conversa e poucas ferramentas | O contexto cresce com a conversa | Os testes mostrarem erro de escolha |
 | Contexto enxuto sem `skills`/`tool_search` | ~4,7k tokens fixos; carregamento sob demanda fica nos dados (despensa, web, SQLite) sem risco de pular regra ([ADR-0011](adr/0011-context-engineering-memoria-e-progressive-disclosure.md)) | `SOUL.md` e 11 schemas vão em todo turno | Vários domínios, `SOUL.md` > ~150–200 linhas ou > ~25 tools |
 | Modelo padrão `claude-haiku-5-5` | `18/18` (`15/15` críticos, `0` erros de tool) empatado com Sonnet por `19,4×` menos custo ([ADR-0012](adr/0012-escolha-do-modelo-e-fronteira-do-fluxo.md)) | Prosa ocasionalmente mais direta que Sonnet | Feedback pedir tom mais elaborado (troca só no `config.yaml`) |
-| Guardrail financeiro em 2 camadas | Remove `custo_unitario` das listagens sem quantidade e bloqueia `R$`/`"reais"` inventados via plugin `guardrail-financeiro` (`transform_llm_output`, `hold_stream=True`) ([ADR-0012](adr/0012-escolha-do-modelo-e-fronteira-do-fluxo.md)) | Segura streaming, substitui sem regenerar e pode bloquear exemplo didático com `R$` | Evoluir para regeneração controlada ou classificador de exemplo didático |
+| Guardrail financeiro em 2 camadas | Remove `custo_unitario` das listagens sem quantidade e bloqueia `R$`/`"reais"` sem origem autorizada (`mcp__sabor__*`, `user` e `web_search`; `web_extract` bloqueado) via plugin `guardrail-financeiro` (`transform_llm_output`, `hold_stream=True`) ([ADR-0012](adr/0012-escolha-do-modelo-e-fronteira-do-fluxo.md)) | Segura streaming, substitui sem regenerar; whitelist por sessão; snippets de `web_search` permitidos para estimativa; `"pago 12"`, `BRL`/extenso e `abs()` fora da trava | Evoluir para regeneração controlada ou escopo por prato |
 
 ## 7. Em aberto
 

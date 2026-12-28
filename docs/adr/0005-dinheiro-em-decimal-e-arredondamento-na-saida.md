@@ -11,9 +11,9 @@ Custos unitários têm frações de centavo (ex.: azeite a R$ 0,06198 por ml; 10
 ## Decisão
 
 - Todo valor monetário e quantidade no domínio usa `Decimal`. Números recebidos como `float` do JSON ou da planilha passam por `str()` antes da conversão (`unidades.para_decimal`).
-- As contas correm com o valor exato (`valor_exato`). O arredondamento acontece uma única vez, na saída, em `dinheiro.centavos()`, que recusa `float`.
+- As contas correm com o valor exato (`valor_exato`), sempre multiplicando antes de dividir para evitar dízima prematura (`despensa.py` e `cardapio.py`), e consumindo lotes de `estoque_extra` em ordem FIFO pura. O arredondamento acontece uma única vez, na saída, em `dinheiro.centavos()`, que recusa `float`.
 - Regra geral: meio centavo para cima (`ROUND_HALF_UP`), igual à calculadora dela. O custo unitário é exibido com as casas que tem (`R$ 0,014 por g`) para a conta bater ao conferir.
-- O preço mínimo da R9 (`CMV ÷ 0,90`, arredondado para cima) usa `ROUND_CEILING` em `dinheiro.centavos_para_cima()` ([ADR-0009](0009-aceite-transacional-sobras-e-precos.md)).
+- O preço mínimo da R9 (`CMV ÷ 0,90`, arredondado para cima) usa `ROUND_CEILING` em `dinheiro.centavos_para_cima()` com limpeza de ruído de 28º dígito (`1e-12`), e `_lucro_exibido` evita *double-rounding* em `,X5` ([ADR-0009](0009-aceite-transacional-sobras-e-precos.md)).
 
 ## O que custa
 

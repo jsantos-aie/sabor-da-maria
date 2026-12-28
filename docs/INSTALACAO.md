@@ -1,6 +1,6 @@
 # Instalação, uso e auditoria
 
-Testado em Ubuntu 26.04. Precisa de `git` e `curl`.
+Testado em Ubuntu 26.04 e macOS (script de instalação portável). Precisa de `git` e `curl`.
 
 > Para apenas **revisar as contas e os testes**, não é preciso instalar o Hermes nem configurar chave de API: basta rodar `cd servidor && uv run pytest`.
 
@@ -26,18 +26,7 @@ Sem navegador e sem controle do computador ([ADR-0003](adr/0003-superficie-minim
 curl -fsSL https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.sh | bash -s -- --skip-browser --skip-computer-use --no-gateway-service
 ```
 
-## 4. Correção de segurança no Hermes (opcional)
-
-O Hermes 1.1.1 traz duas dependências Node vulneráveis (`parse5` e `minimatch`), usadas apenas nos testes e no lint dele ([ADR-0008](adr/0008-auditoria-de-vulnerabilidades.md)). Não afeta o comportamento da conversa. Na raiz deste repositório:
-
-```bash
-git -C ~/.hermes/hermes-agent apply "$(pwd)/instalacao/hermes-1.1.1-lockfile.patch"
-curl -fsSL https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.sh | bash -s -- --stage products --non-interactive --skip-browser --skip-computer-use --no-gateway-service
-```
-
-Se o `git apply` falhar, a versão do Hermes mudou: não force — rode `hermes doctor` para conferir se a correção já veio de fábrica.
-
-## 5. Instalar e conferir o perfil
+## 4. Instalar e conferir o perfil
 
 Na raiz deste repositório:
 
@@ -46,7 +35,7 @@ Na raiz deste repositório:
 ./instalacao/conferir-perfil.sh
 ```
 
-O script cria uma cópia limpa (o Hermes recusa pastas com links simbólicos), instala o perfil `sabor-da-maria` em `~/.hermes/profiles/` (empacotando também o plugin `plugins/guardrail-financeiro/` via `distribution_owned`), para o gateway manual antigo se estiver rodando ([ADR-0002](adr/0002-perfil-hermes-sem-fork-e-servidor-mcp.md)) e prepara o ambiente do servidor.
+O script monta uma cópia limpa e portável (macOS e Linux, sem depender de Git) apenas com os caminhos listados em `distribution_owned`, remove caches e links simbólicos acidentais (o Hermes recusa pastas com symlinks), instala o perfil `sabor-da-maria` em `~/.hermes/profiles/` (empacotando também o plugin `plugins/guardrail-financeiro/`), para o gateway manual antigo se estiver rodando ([ADR-0002](adr/0002-perfil-hermes-sem-fork-e-servidor-mcp.md)) e prepara o ambiente do servidor.
 
 O `instalar-perfil.sh` já roda o preflight (`python -m sabor.servidor_mcp --check`) ao final da instalação para falhar cedo se a planilha, o orçamento ou o SQLite estiverem inválidos.
 
@@ -62,7 +51,7 @@ OK: plugin 'guardrail-financeiro' habilitado.
 
 > Reinstale rodando `./instalacao/instalar-perfil.sh` sempre que mudar o código, o plugin, o `SOUL.md` ou o `config.yaml`. A pasta `local/` (SQLite) é preservada.
 
-## 6. Chave do modelo
+## 5. Chave do modelo
 
 ```bash
 cp ~/.hermes/profiles/sabor-da-maria/.env.EXAMPLE ~/.hermes/profiles/sabor-da-maria/.env
@@ -70,7 +59,7 @@ cp ~/.hermes/profiles/sabor-da-maria/.env.EXAMPLE ~/.hermes/profiles/sabor-da-ma
 
 Preencha `ANTHROPIC_API_KEY` (nunca entra no Git). O modelo padrão é `claude-haiku-5-5`, escolhido no benchmark da etapa 6 ([avaliacao-etapa-6.md](avaliacao-etapa-6.md), [ADR-0012](adr/0012-escolha-do-modelo-e-fronteira-do-fluxo.md)).
 
-## 7. Conversar e inspecionar
+## 6. Conversar e inspecionar
 
 ```bash
 # Entrada recomendada (valida planilha, orçamento, SQLite e conexão MCP antes de abrir o chat)
@@ -87,9 +76,9 @@ sabor-da-maria
 sabor-da-maria chat --resume latest
 ```
 
-Se o servidor MCP falhar no startup ou no preflight, a causa é gravada no `stderr` e em `~/.hermes/profiles/sabor-da-maria/local/mcp_startup.log`. Bloqueios do plugin `guardrail-financeiro` (valores monetários não vindos das ferramentas nem da usuária) são gravados em `~/.hermes/profiles/sabor-da-maria/local/guardrail.log`.
+Se o servidor MCP falhar no startup ou no preflight, a causa é gravada no `stderr` e em `~/.hermes/profiles/sabor-da-maria/local/mcp_startup.log`. Bloqueios do plugin `guardrail-financeiro` (valores monetários não vindos de `mcp__sabor__*`, da usuária nem de `web_search`; `web_extract` fica bloqueado) são gravados em `~/.hermes/profiles/sabor-da-maria/local/guardrail.log`.
 
-Os registros das conversas e chamadas de ferramenta ficam em `~/.hermes/profiles/sabor-da-maria/state.db` (tabela `messages`). O estado da Dona Maria (`respostas` e `pesos_unidade`) fica em `~/.hermes/profiles/sabor-da-maria/local/sabor.db`. Para zerar entre testes:
+Os registros das conversas e chamadas de ferramenta ficam em `~/.hermes/profiles/sabor-da-maria/state.db` (tabela `messages`). O estado da Dona Maria fica em `~/.hermes/profiles/sabor-da-maria/local/sabor.db` com **7 tabelas**: `respostas`, `pesos_unidade`, `pratos`, `reservas_estoque`, `compras_prato`, `itens_prato` e `estoque_extra`. Para zerar entre testes:
 
 ```bash
 rm -f ~/.hermes/profiles/sabor-da-maria/local/sabor.db*
@@ -116,7 +105,7 @@ uv run --project servidor python avaliacao/rodar_etapa6.py --provedor anthropic 
 
 Resultados consolidados em [avaliacao-etapa-6.md](avaliacao-etapa-6.md).
 
-## 8. Auditoria de segurança
+## 7. Auditoria de segurança
 
 Executada antes de fechar cada etapa ([ADR-0008](adr/0008-auditoria-de-vulnerabilidades.md)):
 
@@ -128,17 +117,17 @@ cd ~/.hermes/hermes-agent && UV_NO_CONFIG=1 uv audit --frozen
 
 No `hermes doctor`, avisos de Chromium, `computer_use` e chaves opcionais (Discord, X, geração de imagem) são esperados.
 
-Situação em 2026-12-28 (fechamento da etapa 7 — instalação limpa validada em clone zerado):
+Situação em 2026-12-28 (freeze `7b443d7` — **zero patches no Hermes**):
 
 | Onde | Resultado |
 | :--- | :--- |
 | Servidor do projeto | Nenhuma vulnerabilidade conhecida (38 pacotes) |
-| Hermes, pacotes Node instalados | Nenhuma, depois do patch |
+| Hermes, pacotes Node instalados | `parse5` 8.0.1 e `minimatch` 10.2.6 (apenas dev/lint do Hermes, nunca executados em runtime — risco aceito no ADR-0008) |
 | Hermes, pacotes Python instalados | `pillow` 13.0.0 (`GHSA-rr9w-vmjp-9cg9`, média, sem correção — risco aceito no ADR-0008) |
 
 O `uv audit --frozen` do Hermes também aponta `pypdf` e `transformers`, que são opcionais e não estão instalados.
 
-## 9. Versões usadas
+## 8. Versões usadas
 
 | O quê | Versão |
 | :--- | :--- |

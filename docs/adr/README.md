@@ -11,7 +11,7 @@ Registramos aqui apenas decisões com **trade-off real** — escolhas triviais d
 | [0005](0005-dinheiro-em-decimal-e-arredondamento-na-saida.md) | Dinheiro em `Decimal` e arredondamento na saída | `ROUND_HALF_UP` só em `dinheiro.centavos()`; `valor_exato` preservado |
 | [0006](0006-ferramenta-devolve-texto-pronto.md) | Ferramentas devolvem texto pronto e esquema simples | Zero números crus, sem `custo_unitario` sem quantidade, `situacao` explícita e sem `anyOf` |
 | [0007](0007-viabilidade-com-ressalva-e-porcoes.md) | Exigências com ressalva e porções ajustáveis | `sim` / `nao` / `com_ressalva` + confirmação por prato; `porcoes_receita` padrão |
-| [0008](0008-auditoria-de-vulnerabilidades.md) | Auditoria de vulnerabilidades por etapa | Patch de lockfile no Hermes 1.1.1 e risco aceito em `pillow` |
+| [0008](0008-auditoria-de-vulnerabilidades.md) | Auditoria de vulnerabilidades por etapa | Sem patches no Hermes; riscos dev/lint Node e `pillow` documentados |
 | [0009](0009-aceite-transacional-sobras-e-precos.md) | Aceite transacional, sobras e trava de preço | `BEGIN IMMEDIATE`, `estoque_extra`, `ja_comprou` e `confirmar_prejuizo` |
 | [0010](0010-busca-web-medidas-caseiras-e-estimativas.md) | Busca web, medidas caseiras e estimativas | Toolset `web` apenas, `medidas.py`, `url_receita` e `estimativa` no SQLite |
 | [0011](0011-context-engineering-memoria-e-progressive-disclosure.md) | Context Engineering, memória e progressive disclosure | ~4,7k tokens fixos, 3 horizontes de memória, dados sob demanda e sem `skills`/`tool_search` |

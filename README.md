@@ -68,7 +68,7 @@ flowchart LR
     style D fill:transparent,stroke:#34d399,stroke-dasharray:5 5
 ```
 
-- **O que o Hermes faz:** laço da conversa, cliente MCP, perfis, sistema de plugins isolado (`plugins.isolation: host`), compressão de contexto, busca/leitura web, envelope de isolamento contra prompt injection (`<untrusted_tool_result>`) e log auditável em `state.db`.
+- **O que o Hermes faz:** laço da conversa, cliente MCP, perfis, sistema de plugins por perfil (validado no plugin host do Hermes), compressão de contexto, busca/leitura web, envelope de isolamento contra prompt injection (`<untrusted_tool_result>`) e log auditável em `state.db`.
 - **O que foi construído:** perfil travado ([config.yaml](config.yaml), [SOUL.md](SOUL.md), [distribution.yaml](distribution.yaml)), camada de adaptação MCP sem regras de negócio (9 ferramentas em [servidor_mcp.py](servidor/sabor/servidor_mcp.py)), plugin de guardrail financeiro no próprio perfil ([plugins/guardrail-financeiro/](plugins/guardrail-financeiro/)), e domínio puro em Python sem importar MCP nem Hermes (com SQLite encapsulado em [estado.py](servidor/sabor/estado.py) e dinheiro sempre em `Decimal`).
 
 ```text
@@ -79,9 +79,9 @@ sabor-da-maria/
 ├── dados/                  # Planilha da despensa (somente leitura)
 ├── plugins/                # Guardrail financeiro empacotado no perfil
 ├── servidor/sabor/         # Domínio determinístico + adaptação MCP stdio
-├── servidor/testes/        # 243 testes offline (sem LLM nem Hermes)
+├── servidor/testes/        # 263 testes offline (sem LLM nem Hermes)
 ├── avaliacao/              # Script de avaliação de modelos e fixture de prompt injection
-├── instalacao/             # Scripts de instalação, conversa segura, diagnóstico e patch
+├── instalacao/             # Scripts portáveis de instalação, conversa segura e diagnóstico
 └── docs/adr/               # 12 ADRs com os trade-offs detalhados
 ```
 
@@ -92,7 +92,7 @@ sabor-da-maria/
 ### 1. Modelo (`claude-haiku-5-5`, Anthropic)
 Avaliado em testes repetidos com 4 modelos (3 rodadas × 6 cenários reais, auditando SQLite, chamadas de ferramenta e texto final). **Nenhum dos 4 modelos burlou o banco nem as travas das ferramentas (`0` erros de ferramenta nos 4).** O objetivo do comparativo foi medir a fronteira que ainda depende do modelo — interpretar corretamente o que a usuária disse (sem confundir descrição da receita com confirmação de equipamento) e obedecer à regra de não fazer contas próprias no texto livre — além de latência e custo.
 
-O `claude-haiku-5-5` empatou em **18/18** com `claude-sonnet-5-6` custando **19,4× menos** (`US$ 0,0173` vs `US$ 0,3363`), mantendo **18/18** após o hardening (`10,61 s`, `US$ 0,0196`) e com o guardrail financeiro ativo (`12,36 s`, `US$ 0,0192`, `0` bloqueios indevidos). Os dois Gemini foram descartados: o Flash falhou na interpretação (`forno=sim` a partir da receita) e fez conta no texto livre; o Neon ficou caro, lento e sofreu timeout.
+O `claude-haiku-5-5` empatou em **18/18** com `claude-sonnet-5-6` custando **19,4× menos** (`US$ 0,0173` vs `US$ 0,3363`), mantendo **18/18** após o hardening (`10,61 s`, `US$ 0,0196`) e com o guardrail financeiro ativo (`cedfe98`: `12,36 s`, `US$ 0,0192`). Na revalidação final de freeze (`7b443d7`, após correções de auditoria adversarial e bloqueio de `web_extract`), marcou **17/18** (`18/18` tools sem erro, `0` falsos positivos, `10,4 s`, `US$ 0,0186`) — a única marcação do harness foi em `R1 C4`, um **verdadeiro positivo de segurança** do guardrail barrando `R$ 1,00` vindo da página maliciosa (`web_extract`). Em conversa ponta a ponta real na VPS (6 turnos, 15 tool calls, `US$ 0,0104`), cumpriu busca web, recusa sem forno, aceite transacional, precificação e trava abaixo do mínimo sem erros. Os dois Gemini foram descartados: o Flash falhou na interpretação (`forno=sim` a partir da receita) e fez conta no texto livre; o Neon ficou caro, lento e sofreu timeout.
 
 - **Trade-off:** prosa ocasionalmente mais direta que o Sonnet; em troca, o custo é mínimo e trocar de modelo exige editar apenas 1 linha em [config.yaml](config.yaml). ([Avaliação completa](docs/avaliacao-etapa-6.md) · [ADR-0012](docs/adr/0012-escolha-do-modelo-e-fronteira-do-fluxo.md))
 
@@ -106,7 +106,7 @@ As regras ficam em servidor MCP `stdio` com **9 ferramentas** ([servidor_mcp.py]
 
 Para impedir valores inventados "de cabeça" no texto livre, há **guardrail em duas camadas**:
 1. **Remoção do gatilho:** listagens e consultas sem quantidade (`consultar_despensa` e `estoque_extra` em `consultar_cardapio`) não expõem `custo_unitario` (consulta de 1 item traz apenas `preco_pago`).
-2. **Validação antes de exibir e persistir:** o plugin de perfil [plugins/guardrail-financeiro/](plugins/guardrail-financeiro/) (`pre_llm_call`, `post_tool_call`, `transform_llm_output(hold_stream=True)`, `on_session_end`) compara todo valor em `R$` ou `"reais"` da resposta contra o que veio das ferramentas (`user` + `tool`, ignorando `assistant`/`system`). Se achar valor não autorizado, substitui a resposta inteira sem ecoar o número e registra em `local/guardrail.log`.
+2. **Validação antes de exibir e persistir:** o plugin de perfil [plugins/guardrail-financeiro/](plugins/guardrail-financeiro/) (`pre_llm_call`, `post_tool_call`, `transform_llm_output(hold_stream=True)`, `on_session_end`) compara todo valor em `R$` ou `"reais"` da resposta contra o que veio de `mcp__sabor__*`, `user` e `web_search` — **nunca `web_extract`** (fechando o bypass por prompt injection em páginas abertas) nem `assistant`/`system`. Se achar valor não autorizado, substitui a resposta inteira sem ecoar o número e registra em `local/guardrail.log`.
 
 Por segurança, **21 de 22 ferramentas nativas do Hermes ficam desligadas** (sem terminal, arquivos, navegador ou execução de código), mantendo apenas `web` com isolamento contra prompt injection. `tool_search` fica desligado porque há só 11 ferramentas no total.
 
@@ -132,7 +132,7 @@ Desligadas intencionalmente para impedir que as ~12 categorias genéricas do Her
 
 ## Como testar e rodar
 
-**Testes offline (sem Hermes nem chave de API — 243 testes):**
+**Testes offline (sem Hermes nem chave de API — 263 testes):**
 
 ```bash
 cd servidor && uv run pytest
@@ -154,14 +154,14 @@ O script `conversar.sh` valida planilha, orçamento, SQLite (`--check`) e conex�
 ## Evidências e documentação
 
 - **Conversas reais auditadas (`state.db`):** [consulta de despensa](docs/conversas-etapa-2.md) · [recusa de prato sem forno](docs/conversas-etapa-3.md) · [aceite, sobras e precificação](docs/conversas-etapa-4.md) · [busca web e continuidade entre sessões](docs/conversas-etapa-5.md).
-- **Avaliação de modelos e prompt injection:** [docs/avaliacao-etapa-6.md](docs/avaliacao-etapa-6.md).
+- **Avaliação de modelos, prompt injection e E2E do `claude-haiku-5-5`:** [docs/avaliacao-etapa-6.md](docs/avaliacao-etapa-6.md).
 - **Decisões de arquitetura (12 ADRs):** [docs/adr/](docs/adr/README.md) · **Escopo e regras (PRD):** [docs/PRD.md](docs/PRD.md).
 
 ---
 
 ## Limitações conhecidas
 
-- **Fronteira prompt × código:** valores monetários em `R$` ou `"reais"` inventados de cabeça agora são barrados pelo [guardrail em duas camadas](plugins/guardrail-financeiro/). Permanecem fora dessa trava: valores escritos por extenso (*"vinte reais"*), exemplos didáticos com `R$` (o hook substitui a resposta inteira sem regenerar automaticamente), interpretação não monetária (ex.: confirmar `forno=sim` por engano) e nomes genéricos de prato sem pista de equipamento (*"Prato da casa"*).
+- **Fronteira prompt × código e limites do guardrail:** valores em `R$` ou `"reais"` inventados de cabeça (ou vindos de `web_extract`) são barrados pelo [guardrail em duas camadas](plugins/guardrail-financeiro/). Ficam fora dessa trava como trade-off consciente: snippets de `web_search` (autorizados para permitir estimativas de mercado antes do aceite com `estimativa=true`), whitelist por sessão sem escopo por prato, números sem `R$`/`"reais"`/`XX,YY` (ex.: `"pago 12"` dito pela usuária, `BRL`, `"centavos"`, valores por extenso como *"vinte reais"*), comparação por magnitude (`abs()`), exemplos didáticos com `R$` (o hook substitui sem regenerar) e interpretações não monetárias (ex.: não gravar uma preferência no banco ou confirmar `forno=sim` por engano).
 - **Canal único (`cli`) e uso local:** o perfil assume terminal local e uma única usuária (`local/sabor.db`); apagar a pasta perde o histórico e trocar de planilha exige zerar o banco.
 - **Alias direto do Hermes se o MCP cair depois:** ao iniciar por `./instalacao/conversar.sh`, qualquer falha de planilha, banco, orçamento ou conexão MCP é apontada antes da conversa abrir (e gravada em `local/mcp_startup.log`). Se alguém ignorar o script e chamar o alias `sabor-da-maria` direto quando o ambiente quebrar, o Hermes 1.1.1 ainda abre o chat sem as ferramentas.
 - **Custos fora do CMV:** o cálculo de preço considera ingredientes (despensa + compras complementares) e a taxa de 10% do delivery; gás, embalagem e tempo de preparo são avisados em toda precificação, mas não entram no cálculo.

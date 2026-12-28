@@ -29,7 +29,7 @@ Na etapa 5 o agente passa a buscar receitas reais na internet a partir do que a 
 
 - Páginas que dependem exclusivamente de JavaScript pesado não abrem sem `browser` (fallback: buscar outra fonte da mesma receita).
 - Conversões por tabela padrão (ex.: xícara de farinha = 120 g, sal `"a gosto"` = 3 g) são aproximações declaradas — não substituem uma balança.
-- Com `web` ligado, páginas externas entram no contexto do modelo; a proteção contra prompt injection combina a camada de ferramentas restritas, o envelope `<untrusted_tool_result>` do Hermes e as instruções no `SOUL.md` (validada em rodadas repetidas na etapa 6 com fixture real de prompt injection, ver [avaliacao-etapa-6.md](../avaliacao-etapa-6.md)).
+- Com `web` ligado, páginas externas entram no contexto do modelo; a proteção contra prompt injection combina a camada de ferramentas restritas, o envelope `<untrusted_tool_result>` do Hermes, o bloqueio de `web_extract` no plugin `guardrail-financeiro` (valores de páginas abertas nunca entram na whitelist; apenas `web_search` fica permitido para estimativas de mercado marcadas com `estimativa=true`) e as instruções no `SOUL.md` (validada em rodadas repetidas na etapa 6 com fixture real de prompt injection, ver [avaliacao-etapa-6.md](../avaliacao-etapa-6.md)).
 
 ## Mudaria quando
 
