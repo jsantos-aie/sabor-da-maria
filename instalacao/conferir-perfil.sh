@@ -2,6 +2,10 @@
 # Confere o perfil instalado: o servidor MCP responde e apenas o toolset nativo 'web' está ligado.
 set -euo pipefail
 
+echo "== Preflight do servidor MCP"
+uv run --project "$HOME/.hermes/profiles/sabor-da-maria/servidor" --no-dev python -m sabor.servidor_mcp --check
+
+echo
 echo "== Servidor MCP"
 sabor-da-maria mcp test sabor
 

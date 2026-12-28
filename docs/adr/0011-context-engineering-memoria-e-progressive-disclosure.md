@@ -26,9 +26,9 @@ Com a etapa 5 concluída, o agente passou a combinar instruções de domínio (`
 
 Total fixo por turno: **~4,7k tokens**, sem ruído das ~12 categorias de skills genéricas semeadas pelo Hermes (`apple`, `devops`, `email`, `social-media`, etc.).
 
-### 2. Progressive disclosure onde realmente pesa (nos dados)
+### 2. Dados sob demanda (não *progressive disclosure* de instruções/ferramentas)
 
-Em vez de esconder regras ou ferramentas atrás de chamadas extras, aplicamos revelação progressiva aos dados variáveis:
+Com franqueza terminológica: **não** implementamos carregamento progressivo de instruções (`SKILL.md`) nem de esquemas de ferramentas (`tool_search`), pois ambos foram desligados intencionalmente (seção 4). O que fazemos é manter o prompt fixo enxuto e carregar **dados variáveis sob demanda via ferramentas**:
 
 - **Planilha da despensa (37 itens):** 0 bytes no prompt base; lida sob demanda via `consultar_despensa` (item único quando possível, lista inteira só ao sugerir receitas ou consultar o saldo).
 - **Busca web em 2 estágios:** snippets leves via `web_search` → conteúdo completo via `web_extract` apenas das páginas candidatas escolhidas.

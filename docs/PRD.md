@@ -240,7 +240,7 @@ Cada conversa roda mais de uma vez, porque o modelo varia. As críticas precisam
 ## Etapa 7: entrega
 
 - [x] README: o que o Hermes já resolvia, o que foi construído, cada decisão com o que ela custa, e o que ainda falha.
-- [x] Instalação testada em uma pasta limpa (`git clone` zerado na VPS seguindo `docs/INSTALACAO.md`, `233 passed`, `conferir-perfil.sh` e `--oneshot` com `claude-haiku-5-5`).
+- [x] Instalação testada em uma pasta limpa (`git clone` zerado na VPS seguindo `docs/INSTALACAO.md`, `233 passed` no fechamento da `v1.0.0`, `236 passed` após preflight MCP, `conferir-perfil.sh` e `--oneshot` com `claude-haiku-5-5`).
 - [ ] Vídeo com uma conversa em que o agente **recusa** um prato, e não só o caminho feliz.
 
 ---

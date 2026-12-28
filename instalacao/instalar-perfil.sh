@@ -27,6 +27,7 @@ fi
 
 # Deixa o ambiente do servidor pronto, para a primeira conversa não esperar o download.
 uv sync --project "$perfil/servidor" --no-dev
+uv run --project "$perfil/servidor" --no-dev python -m sabor.servidor_mcp --check
 
 echo
 echo "Perfil instalado em $perfil"

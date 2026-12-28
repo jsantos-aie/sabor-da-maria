@@ -48,7 +48,9 @@ Na raiz deste repositório:
 
 O script cria uma cópia limpa (o Hermes recusa pastas com links simbólicos), instala o perfil `sabor-da-maria` em `~/.hermes/profiles/`, para o gateway manual antigo se estiver rodando ([ADR-0002](adr/0002-perfil-hermes-sem-fork-e-servidor-mcp.md)) e prepara o ambiente do servidor.
 
-O `conferir-perfil.sh` valida que o servidor MCP `sabor` responde com as 9 ferramentas e que, entre as ferramentas nativas do Hermes, **apenas `web`** (`web_search` / `web_extract`) está ligada ([ADR-0010](adr/0010-busca-web-medidas-caseiras-e-estimativas.md)). Saída esperada no final:
+O `instalar-perfil.sh` já roda o preflight (`python -m sabor.servidor_mcp --check`) ao final da instalação para falhar cedo se a planilha, o orçamento ou o SQLite estiverem inválidos.
+
+O `conferir-perfil.sh` executa o mesmo preflight, valida que o servidor MCP `sabor` responde com as 9 ferramentas e confirma que, entre as ferramentas nativas do Hermes, **apenas `web`** (`web_search` / `web_extract`) está ligada ([ADR-0010](adr/0010-busca-web-medidas-caseiras-e-estimativas.md)). Saída esperada no final:
 
 ```text
 == Ferramentas do Hermes ligadas na conversa
@@ -68,15 +70,21 @@ Preencha `ANTHROPIC_API_KEY` (nunca entra no Git). O modelo padrão é `claude-h
 ## 7. Conversar e inspecionar
 
 ```bash
-# Chat interativo
+# Entrada recomendada (valida planilha, orçamento, SQLite e conexão MCP antes de abrir o chat)
+./instalacao/conversar.sh
+
+# Pergunta única com checagem prévia
+./instalacao/conversar.sh chat -q "Quanto me custam 200 g de frango?" --oneshot
+
+# Preflight isolado do servidor MCP (sem abrir o Hermes)
+uv run --project ~/.hermes/profiles/sabor-da-maria/servidor --no-dev python -m sabor.servidor_mcp --check
+
+# Alias direto do Hermes (pula a checagem prévia)
 sabor-da-maria
-
-# Pergunta única
-sabor-da-maria chat -q "Quanto me custam 200 g de frango?" --oneshot
-
-# Retomar a última conversa
 sabor-da-maria chat --resume latest
 ```
+
+Se o servidor MCP falhar no startup ou no preflight, a causa é gravada no `stderr` e em `~/.hermes/profiles/sabor-da-maria/local/mcp_startup.log`.
 
 Os registros das conversas e chamadas de ferramenta ficam em `~/.hermes/profiles/sabor-da-maria/state.db` (tabela `messages`). O estado da Dona Maria (`respostas` e `pesos_unidade`) fica em `~/.hermes/profiles/sabor-da-maria/local/sabor.db`. Para zerar entre testes:
 

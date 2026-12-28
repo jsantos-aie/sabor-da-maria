@@ -1,6 +1,8 @@
 """A borda MCP: o servidor sobe como processo e responde pelo protocolo, como o Hermes vai chamar."""
 
 import asyncio
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -367,3 +369,38 @@ def test_desfazer_parcial_pelo_protocolo_mcp(tmp_path):
     assert desfeito["situacao"] == "desfeito"
     assert desfeito["ja_comprou"] == "parcial"
     assert desfeito["saldo_disponivel"] == "R$ 70,00"
+
+
+def _rodar_preflight(tmp_path: Path, **env_extra: str) -> subprocess.CompletedProcess[str]:
+    env = {
+        **os.environ,
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "SABOR_BANCO": str(tmp_path / "sabor.db"),
+        **env_extra,
+    }
+    return subprocess.run(
+        [sys.executable, "-m", "sabor.servidor_mcp", "--check"],
+        cwd=str(SERVIDOR),
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_preflight_check_saudavel_sai_zero(tmp_path):
+    res = _rodar_preflight(tmp_path)
+    assert res.returncode == 0
+    assert "OK" in res.stdout
+
+
+def test_preflight_check_planilha_ausente_aponta_causa(tmp_path):
+    inexistente = str(tmp_path / "nao_existe.xlsx")
+    res = _rodar_preflight(tmp_path, SABOR_PLANILHA=inexistente)
+    assert res.returncode == 1
+    assert "nao_existe.xlsx" in res.stderr
+
+
+def test_preflight_check_orcamento_invalido_aponta_causa(tmp_path):
+    res = _rodar_preflight(tmp_path, SABOR_ORCAMENTO="invalido")
+    assert res.returncode == 1
+    assert "SABOR_ORCAMENTO" in res.stderr

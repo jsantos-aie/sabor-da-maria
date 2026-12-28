@@ -17,13 +17,14 @@ O projeto usa o Hermes Agent (Nous Research) sem forká-lo. As regras de negóci
 
 - **Sem fork:** o Hermes fica instalado fora do repositório; aqui vivem apenas o perfil (`distribution.yaml`, `SOUL.md`, `config.yaml`) e o servidor MCP em `servidor/`.
 - **Duas camadas no servidor:** domínio puro (`unidades.py`, `medidas.py`, `formatacao.py`, `despensa.py`, `dinheiro.py`, `estado.py`, `consulta.py`, `viabilidade.py`, `precos.py`, `cardapio.py`, sem importar MCP nem Hermes) e borda fina (`servidor_mcp.py`, sem contas). Toda escrita SQLite fica encapsulada em `estado.py`, e `analisar_receita` recebe `(despensa, estado, con)` por injeção dentro da transação de `aceitar_prato`.
-- **Empacotamento dentro do perfil:** `distribution_owned` lista apenas o necessário; `config.yaml` usa `${userHome}/.hermes/profiles/sabor-da-maria/servidor`; `instalacao/instalar-perfil.sh` instala a partir de uma cópia limpa dos arquivos do Git e captura a saída de `hermes gateway status` antes do `grep -q` para parar o gateway manual antigo; `instalacao/conferir-perfil.sh` valida o resultado.
+- **Empacotamento dentro do perfil:** `distribution_owned` lista apenas o necessário; `config.yaml` usa `${userHome}/.hermes/profiles/sabor-da-maria/servidor`; `instalacao/instalar-perfil.sh` instala a partir de uma cópia limpa dos arquivos do Git, captura a saída de `hermes gateway status` antes do `grep -q` e roda o preflight (`python -m sabor.servidor_mcp --check`) ao final.
+- **Diagnóstico de falha no startup do MCP:** `verificar_ambiente()` (`--check`) valida planilha, `SABOR_ORCAMENTO` e acesso ao SQLite antes da conversa; falhas de execução são gravadas em `stderr` e em `local/mcp_startup.log`. O script `instalacao/conversar.sh` executa o preflight e `sabor-da-maria mcp test sabor` em modo *fail-fast* antes de abrir o chat; `instalacao/conferir-perfil.sh` também roda esse preflight primeiro.
 
 ## O que custa
 
 - O caminho supõe o Hermes em `~/.hermes` e o perfil chamado `sabor-da-maria`.
 - O perfil instalado é uma cópia: mudou o código ou o prompt, é preciso rodar `./instalacao/instalar-perfil.sh` de novo.
-- Se o servidor MCP não subir, o agente fica sem ferramentas e pode terminar em erro de API (`malformed_tool_call`) sem apontar a causa; o `conferir-perfil.sh` mostra.
+- Quem ignorar `./instalacao/conversar.sh` e chamar o alias `sabor-da-maria` direto quando o ambiente quebrar depois ainda esbarra no comportamento interno do Hermes 1.1.1 (abre o chat sem ferramentas e falha na API sem apontar a causa); `./instalacao/conferir-perfil.sh` e `local/mcp_startup.log` mostram o motivo.
 
 ## Mudaria quando
 

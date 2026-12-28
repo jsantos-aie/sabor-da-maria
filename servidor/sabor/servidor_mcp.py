@@ -4,6 +4,9 @@ Rodar: uv run python -m sabor.servidor_mcp   (a partir da pasta servidor/)
 """
 
 import os
+import sqlite3
+import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -18,7 +21,10 @@ from sabor.cardapio import (
     desfazer_prato as _desfazer_prato,
 )
 from sabor.consulta import consultar
+from sabor.despensa import ErroPlanilha, carregar
+from sabor.estado import Estado, orcamento_inicial
 from sabor.medidas import eh_a_gosto
+from sabor.unidades import ErroUnidade
 from sabor.viabilidade import (
     avaliar_receita as _avaliar_receita,
     registrar_peso_de_unidade as _registrar_peso_de_unidade,
@@ -365,8 +371,60 @@ def consultar_cardapio() -> dict[str, Any]:
     return _consultar_cardapio(caminho_do_banco())
 
 
-def main() -> None:
-    servidor.run()
+def verificar_ambiente() -> list[str]:
+    """Confere planilha, orçamento e SQLite antes de abrir conversa (sem alterar dados de negócio)."""
+    erros: list[str] = []
+    planilha = caminho_da_planilha()
+    try:
+        carregar(planilha)
+    except (OSError, ErroPlanilha, ErroUnidade) as erro:
+        erros.append(f"Planilha inválida ou ausente ({planilha}): {erro}")
+
+    try:
+        orcamento_inicial()
+    except ValueError as erro:
+        erros.append(f"Orçamento inválido: {erro}")
+
+    banco = caminho_do_banco()
+    try:
+        Estado(banco)
+    except (OSError, sqlite3.Error) as erro:
+        erros.append(f"Banco SQLite inacessível ({banco}): {erro}")
+
+    return erros
+
+
+def _registrar_erro_startup(mensagem: str) -> None:
+    """Registra falha de inicialização no stderr e em `local/mcp_startup.log`."""
+    carimbo = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    linha = f"[{carimbo}] [sabor-mcp] ERRO: {mensagem}\n"
+    sys.stderr.write(linha)
+    sys.stderr.flush()
+    try:
+        log = caminho_do_banco().parent / "mcp_startup.log"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        with log.open("a", encoding="utf-8") as arq:
+            arq.write(linha)
+    except OSError:
+        pass
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = sys.argv[1:] if argv is None else argv
+    if "--check" in args:
+        erros = verificar_ambiente()
+        if erros:
+            for erro in erros:
+                _registrar_erro_startup(erro)
+            raise SystemExit(1)
+        print("OK: planilha, banco SQLite, orçamento e 9 ferramentas prontos.")
+        return
+
+    try:
+        servidor.run()
+    except Exception as erro:
+        _registrar_erro_startup(f"Falha ao executar servidor MCP: {type(erro).__name__}: {erro}")
+        raise SystemExit(1) from erro
 
 
 if __name__ == "__main__":
