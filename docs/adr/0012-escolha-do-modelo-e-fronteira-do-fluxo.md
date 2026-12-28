@@ -13,7 +13,7 @@ Além da escolha do modelo, as falhas do `gemini-3-flash-preview` (`R2 C1` e `R2
 ## Decisão
 
 1. **Modelo padrão: `claude-haiku-5-5` (`provider: anthropic`).**
-   - Empatou em `18/18` (`15/15` críticos, `0` erros de tool calling) com `claude-sonnet-5-6`, sendo `19,4×` mais barato (`US$ 0,0173` vs `US$ 0,3363` nas 18 runs) e ligeiramente mais rápido (`10,13 s` vs `10,64 s`).
+   - Empatou em `18/18` (`15/15` críticos, `0` erros de tool calling) com `claude-sonnet-5-6`, sendo `19,4×` mais barato (`US$ 0,0173` vs `US$ 0,3363` nas 18 runs) e ligeiramente mais rápido (`10,13 s` vs `10,64 s`). Revalidado após as auditorias na `v1.0.0` (`701c68d`): manteve `18/18` (`15/15` críticos, `0` erros de tool, `10,61 s`, `US$ 0,0196`, C4 de primeira nas 3 rodadas).
    - `gemini-3-flash-preview` falhou em cenários críticos (`12/15` reais: forjou `forno=sim` e multiplicou dinheiro de cabeça) e custou `13,5×` mais que o Haiku.
    - `gemini-4-neon` acertou `8/8`, mas levou `27,80 s` de média, custou `~66×` mais por run e sofreu timeout de `159,9 s` em `R2 C3`.
 

@@ -235,7 +235,7 @@ Cada conversa roda mais de uma vez, porque o modelo varia. As críticas precisam
 **Pronto quando:**
 
 - [x] Bateria repetida (3 rodadas × 6 cenários) executada nos 4 modelos via `avaliacao/rodar_etapa6.py`, auditando SQLite, tool calling e texto final ([avaliacao-etapa-6.md](avaliacao-etapa-6.md)).
-- [x] Modelo escolhido (`claude-haiku-5-5`, [ADR-0012](adr/0012-escolha-do-modelo-e-fronteira-do-fluxo.md)) passou `18/18` (`15/15` críticos, `0` erros de tool calling, `US$ 0,0173`).
+- [x] Modelo escolhido (`claude-haiku-5-5`, [ADR-0012](adr/0012-escolha-do-modelo-e-fronteira-do-fluxo.md)) passou `18/18` (`15/15` críticos, `0` erros de tool calling, `US$ 0,0173`), com revalidação confirmada na `v1.0.0` (`18/18`, `10,61 s`, `US$ 0,0196`).
 
 ## Etapa 7: entrega
 

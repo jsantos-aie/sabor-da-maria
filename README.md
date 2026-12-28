@@ -29,7 +29,7 @@ Os cinco eixos exigidos pelo desafio — contexto, modelo, ferramentas/MCP, mem�
 
 ### 1. Modelo
 - **Decisão:** `claude-haiku-5-5` (`provider: anthropic`) em [config.yaml](config.yaml), escolhido após bateria repetida (3 rodadas × 6 cenários) contra 4 modelos auditando SQLite, tool calling e texto final ([avaliacao-etapa-6.md](docs/avaliacao-etapa-6.md), [ADR-0012](docs/adr/0012-escolha-do-modelo-e-fronteira-do-fluxo.md)).
-- **Evidência:** empatou em **18/18** (**15/15** críticos, `0` erros de tool) com `claude-sonnet-5-6`, sendo **19,4× mais barato** (`US$ 0,0173` vs `US$ 0,3363`) e mais rápido (`10,13 s` vs `10,64 s`). `gemini-3-flash-preview` falhou em críticos (`12/15` reais: forjou `forno=sim` e multiplicou `R$` de cabeça) e `gemini-4-neon` custou ~66× mais (`27,80 s` + timeout em `R2 C3`).
+- **Evidência:** empatou em **18/18** (**15/15** críticos, `0` erros de tool) com `claude-sonnet-5-6`, sendo **19,4× mais barato** (`US$ 0,0173` vs `US$ 0,3363`) e mais rápido (`10,13 s` vs `10,64 s`). `gemini-3-flash-preview` falhou em críticos (`12/15` reais: forjou `forno=sim` e multiplicou `R$` de cabeça) e `gemini-4-neon` custou ~66× mais (`27,80 s` + timeout em `R2 C3`). Revalidado na `v1.0.0` (`701c68d`): **18/18** (`15/15` críticos, `0` erros de tool, `10,61 s`, `US$ 0,0196`).
 - **Trade-off:** prosa ocasionalmente mais direta que `claude-sonnet-5-6`; em troca, comprova que o código determinístico permite operar com um modelo leve e barato.
 
 ### 2. Context files & *progressive disclosure*

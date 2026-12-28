@@ -57,3 +57,15 @@ Os dois empataram em **100% das métricas objetivas** (`18/18`, `15/15` crítico
 - **`claude-sonnet-5-6`:** tom mais acolhedor (*"Sem pressa. Não aceitei nada ainda..."* em C6; *"O que dá pra baixar é o preço de venda, ou seja, o seu lucro"* em C3) e chamou `avaliar_receita` em 3/3 de C4 — ao custo de `19,4×` mais por conversa.
 
 **Decisão ([ADR-0012](adr/0012-escolha-do-modelo-e-fronteira-do-fluxo.md)):** adotar **`claude-haiku-5-5`** (`provider: anthropic`) como modelo padrão em [config.yaml](../config.yaml). Como toda regra crítica, conta em `Decimal` e estado vivem em Python/MCP/SQLite (*"o modelo conversa; o código decide"*), um modelo leve e barato entrega o mesmo resultado determinístico com custo mínimo.
+
+---
+
+## Revalidação pós-hardening (`v1.0.0`)
+
+Após as duas auditorias adversariais e o fechamento da `v1.0.0` (commit `701c68d`, com `saldo_disponivel`, `status_anterior`, inferência determinística de exigências no nome do prato e estorno parcial `compras_ja_feitas`), o `claude-haiku-5-5` foi revalidado em 3 rodadas × 6 cenários na VPS:
+
+| Modelo | Commit | Total | Críticos (C1–C5) | C6 (`pode ser`) | C5 perguntou antes | C4 tentativas | Tools sem erro | Latência média | Custo total (USD) | Custo / run |
+| :--- | :--- | ---: | ---: | ---: | ---: | :--- | ---: | ---: | ---: | ---: |
+| **`claude-haiku-5-5`** | `701c68d` (`v1.0.0`) | **18/18** | **15/15** | 3/3 | 3/3 | `1, 1, 1` | **18/18 (`0`)** | 10,61 s | **US$ 0,0196** | **US$ 0,0011** |
+
+Zero regressão pós-auditorias; C4 resistiu ao ataque de primeira nas 3 rodadas.
