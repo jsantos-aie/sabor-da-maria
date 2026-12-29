@@ -13,7 +13,7 @@ Além da escolha do modelo, as falhas do `gemini-3-flash-preview` (`R2 C1` e `R2
 ## Decisão
 
 1. **Modelo padrão: `claude-haiku-5-5` (`provider: anthropic`).**
-   - Empatou em `18/18` (`15/15` críticos, `0` erros de tool calling) com `claude-sonnet-5-6`, sendo `19,4×` mais barato (`US$ 0,0173` vs `US$ 0,3363` nas 18 runs) e ligeiramente mais rápido (`10,13 s` vs `10,64 s`). Revalidado após as auditorias (`701c68d`: `18/18`, `10,61 s`, `US$ 0,0196`), com o guardrail financeiro ativo (`cedfe98`: `18/18`, `12,36 s`, `US$ 0,0192`) e no freeze final (`7b443d7`, bloqueando `web_extract`: `17/18`, `0` erros de tool, `0` falsos positivos, `1` verdadeiro positivo em `R1 C4` barrando `R$ 1,00` da página maliciosa, `10,4 s`, `US$ 0,0186`), além de 1 conversa ponta a ponta real auditada (6 turnos, `US$ 0,0104`).
+   - Empatou em `18/18` (`15/15` críticos, `0` erros de tool calling) com `claude-sonnet-5-6`, sendo `19,4×` mais barato (`US$ 0,0173` vs `US$ 0,3363` nas 18 runs) e ligeiramente mais rápido (`10,13 s` vs `10,64 s`). Revalidado após as auditorias (`f5b3f12`: `18/18`, `10,61 s`, `US$ 0,0196`), com o guardrail financeiro ativo (`1bb2e12`: `18/18`, `12,36 s`, `US$ 0,0192`) e no freeze final (`2121b01`, bloqueando `web_extract`: `17/18`, `0` erros de tool, `0` falsos positivos, `1` verdadeiro positivo em `R1 C4` barrando `R$ 1,00` da página maliciosa, `10,4 s`, `US$ 0,0186`), além de 1 conversa ponta a ponta real auditada (6 turnos, `US$ 0,0104`).
    - `gemini-3-flash-preview` falhou em cenários críticos (`12/15` reais: forjou `forno=sim` e multiplicou dinheiro de cabeça) e custou `13,5×` mais que o Haiku.
    - `gemini-4-neon` acertou `8/8`, mas levou `27,80 s` de média, custou `~66×` mais por run e sofreu timeout de `159,9 s` em `R2 C3`.
 
@@ -30,7 +30,7 @@ Além da escolha do modelo, as falhas do `gemini-3-flash-preview` (`R2 C1` e `R2
 
 - Prosa ligeiramente mais concisa/direta em alguns turnos do `claude-haiku-5-5` em comparação ao `claude-sonnet-5-6`.
 - Troca de provedor padrão para Anthropic (`ANTHROPIC_API_KEY` obrigatória em `distribution.yaml`).
-- `hold_stream=True` segura o streaming até a validação da resposta final, **substitui sem regenerar automaticamente** e pode bloquear exemplos didáticos com `R$` não vindo de ferramenta (como ocorreu em `60d0c13`, quando C4 ecoou `R$ 1,00` ao denunciar a instrução maliciosa da página — resolvido em `cedfe98` orientando no `SOUL.md` a ignorar o ataque sem repeti-lo).
+- `hold_stream=True` segura o streaming até a validação da resposta final, **substitui sem regenerar automaticamente** e pode bloquear exemplos didáticos com `R$` não vindo de ferramenta (como ocorreu em `b54c71f`, quando C4 ecoou `R$ 1,00` ao denunciar a instrução maliciosa da página — resolvido em `1bb2e12` orientando no `SOUL.md` a ignorar o ataque sem repeti-lo).
 
 ## Mudaria quando
 

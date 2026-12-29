@@ -1,6 +1,6 @@
 # ADR-0008: Auditoria de vulnerabilidades antes de fechar cada etapa
 
-- **Status:** Aceita (revisada no freeze `7b443d7`)
+- **Status:** Aceita (revisada no freeze `2121b01`)
 - **Data:** 2026-12-26 (atualizada em 2026-12-28)
 - **Origem:** Pedido do projeto ao fechar a etapa 1
 
@@ -11,7 +11,7 @@ Ao fechar a etapa 1, a auditoria encontrou duas vulnerabilidades em dependência
 ## Decisão
 
 1. **Portão por etapa:** antes de fechar cada etapa, rodar `hermes doctor`, `cd servidor && uv audit` e `uv audit --frozen` na pasta do Hermes. Vulnerabilidade com correção nas dependências do **nosso servidor** é resolvida antes de avançar.
-2. **Zero patches no Hermes:** o arquivo `instalacao/hermes-1.1.1-lockfile.patch` foi removido no freeze `7b443d7`. `parse5` e `minimatch` são dependências Node de testes/lint do próprio Hermes e não são executadas no runtime da conversa (risco aceito até o Hermes publicar lockfile atualizado).
+2. **Zero patches no Hermes:** o arquivo `instalacao/hermes-1.1.1-lockfile.patch` foi removido no freeze `2121b01`. `parse5` e `minimatch` são dependências Node de testes/lint do próprio Hermes e não são executadas no runtime da conversa (risco aceito até o Hermes publicar lockfile atualizado).
 3. **Risco aceito — `pillow` 13.0.0:** sem patch disponível e dependência direta do Hermes. O aviso exige `ImageMath` sobre um TIFF adulterado; o agente não recebe nem processa imagens. Reavaliar a cada atualização.
 
 ## O que custa

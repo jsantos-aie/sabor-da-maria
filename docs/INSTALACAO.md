@@ -117,7 +117,7 @@ cd ~/.hermes/hermes-agent && UV_NO_CONFIG=1 uv audit --frozen
 
 No `hermes doctor`, avisos de Chromium, `computer_use` e chaves opcionais (Discord, X, geração de imagem) são esperados.
 
-Situação em 2026-12-28 (freeze `7b443d7` — **zero patches no Hermes**):
+Situação em 2026-12-28 (freeze `2121b01` — **zero patches no Hermes**):
 
 | Onde | Resultado |
 | :--- | :--- |
