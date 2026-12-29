@@ -39,13 +39,23 @@ Com franqueza terminológica: **não** implementamos carregamento progressivo de
 
 | Horizonte | Onde mora | O que guarda | Por que fica aí |
 | :--- | :--- | :--- | :--- |
-| **Curto prazo** *(sessão/turno)* | Janela de mensagens e compressão do Hermes (`messages`) | Fio da conversa, candidatas vindas da web e perguntas ainda não confirmadas | Efêmero: rascunhos não poluem o banco |
+| **Curto prazo** *(sessão/turno)* | Janela de mensagens e compressão explícita do Hermes (`proactive_prune_tokens: 40000`, `threshold_tokens: 60000`, `tail_mode: lean`) | Fio da conversa, candidatas vindas da web e perguntas ainda não confirmadas | Efêmero: rascunhos não poluem o banco |
 | **Médio prazo** *(operacional)* | SQLite (`local/sabor.db`: `pratos`, `reservas_estoque`, `compras_prato`, `itens_prato`, `estoque_extra`) | Cardápio em construção, saldo dos R$ 80,00, reservas, sobras e preços | Precisa ser exato e transacional (`BEGIN IMMEDIATE`) |
 | **Longo prazo** *(perfil + referência + auditoria)* | SQLite (`respostas` com cozinha e `preferencia`, `pesos_unidade`), planilha somente leitura (`dados/despensa_dona_maria.xlsx`) e `state.db` do Hermes | Restrições, preferências pessoais, pesos por unidade, preços pagos originais e log auditável | Sobrevive a novas sessões e reinstalações ([ADR-0004](0004-estado-no-sqlite-e-planilha-somente-leitura.md)) |
 
 ### 4. `tool_search: off` e `skills` desligados intencionalmente
 
 Em um domínio único com 11 ferramentas e ~4,7k tokens fixos, o ganho de esconder ferramentas (`tool_search: on`) ou quebrar o `SOUL.md` em skills (`skill_view`) seria pequeno (< 2k tokens), enquanto o custo é real: latência extra (ida e volta adicional por etapa) e risco de o modelo **pular uma regra crítica** por esquecer de abrir a skill correspondente.
+
+### 5. Política explícita de janela e compressão (`config.yaml`)
+
+Sem teto absoluto, o Hermes 1.1.1 aplica um piso de `0.75` para modelos com janela `< 512k` — no `claude-haiku-5-5` (200k), a compressão só dispararia em **150k tokens**, expondo sessões longas a *context rot*. Com base na conversa ponta a ponta real de 6 turnos (`~26k` tokens), configuramos explicitamente no [config.yaml](../../config.yaml):
+
+- **Abaixo de 40k tokens:** zero poda e zero compressão, preservando 100% do Prompt Caching em sessões típicas.
+- **`proactive_prune_tokens: 40000`:** poda determinística **sem LLM** de retornos antigos de ferramenta maiores que 8.000 caracteres — mira páginas grandes de `web_extract` sem tocar payloads curtos do MCP nem correr risco de resumo distorcer valores.
+- **`threshold_tokens: 60000` com `tail_mode: "lean"` e `protect_last_n: 20`:** teto absoluto de compressão para sessões maratona, mantendo as últimas 20 mensagens intactas.
+
+**Interação com `guardrail-financeiro`:** durante a sessão ativa, os valores autorizados ficam acumulados em memória (`_autorizados_por_sessao`), sobrevivendo à compactação do histórico. Em uma sessão reaberta após compactação, basta chamar `consultar_cardapio` novamente para reautorizar os valores já salvos no SQLite.
 
 ## O que custa
 

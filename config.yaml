@@ -50,6 +50,18 @@ mcp_servers:
       resources: false
       prompts: false
 
+# Política explícita de janela e compressão (ADR-0011): sem teto absoluto, o piso 0.75 do
+# Hermes 1.1.1 para janelas < 512k só comprimiria o Haiku (200k) em 150k tokens. Conversas
+# normais (~26k na E2E de 6 turnos) seguem 100% em Prompt Caching; sessões longas podam
+# retornos grandes antigos (ex.: web_extract > 8.000 chars) em 40k sem LLM e comprimem em
+# modo lean em 60k.
+compression:
+  enabled: true
+  threshold_tokens: 60000
+  tail_mode: "lean"
+  protect_last_n: 20
+  proactive_prune_tokens: 40000
+
 # Plugin de guardrail no próprio perfil: valida valores monetários antes de exibir ou salvar
 # no histórico (hold_stream=True em transform_llm_output).
 plugins:

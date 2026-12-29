@@ -111,7 +111,7 @@ Por que começar assim: prova cedo que as peças se encaixam. Se o Hermes não f
 sabor-da-maria/
 ├── distribution.yaml      # nome e versão do agente
 ├── SOUL.md                # quem é a consultora, em poucas linhas
-├── config.yaml            # modelo, ferramentas ligadas e o servidor MCP
+├── config.yaml            # modelo, ferramentas ligadas, compressão e servidor MCP
 ├── .gitignore
 ├── dados/
 │   └── despensa_dona_maria.xlsx

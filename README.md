@@ -74,7 +74,7 @@ flowchart LR
 ```text
 sabor-da-maria/
 ├── SOUL.md                 # Persona e regras de condução (59 linhas)
-├── config.yaml             # Modelo, allowlist de ferramentas, MCP e plugin
+├── config.yaml             # Modelo, allowlist de ferramentas, compressão, MCP e plugin
 ├── distribution.yaml       # Manifesto de instalação do perfil no Hermes
 ├── dados/                  # Planilha da despensa (somente leitura)
 ├── plugins/                # Guardrail financeiro empacotado no perfil
@@ -97,7 +97,7 @@ O `claude-haiku-5-5` empatou em **18/18** com `claude-sonnet-5-6` custando **19,
 - **Trade-off:** prosa ocasionalmente mais direta que o Sonnet; em troca, o custo é mínimo e trocar de modelo exige editar apenas 1 linha em [config.yaml](config.yaml). ([Avaliação completa](docs/avaliacao-etapa-6.md) · [ADR-0012](docs/adr/0012-escolha-do-modelo-e-fronteira-do-fluxo.md))
 
 ### 2. Contexto enxuto e dados sob demanda
-Um único arquivo de instruções ([SOUL.md](SOUL.md), 59 linhas / ~1,7k tokens), sem valores financeiros fixos no texto (garantido por teste automatizado). Os 37 itens da planilha não entram no prompt base (0 bytes) — são consultados sob demanda via ferramenta. A busca web lê primeiro trechos curtos (`web_search`) e só abre a página escolhida (`web_extract`). Histórico da cozinha, preços e cardápio também só entram quando solicitados. Orçamento fixo medido: **~4,7k tokens/turno**.
+Um único arquivo de instruções ([SOUL.md](SOUL.md), 59 linhas / ~1,7k tokens), sem valores financeiros fixos no texto (garantido por teste automatizado). Os 37 itens da planilha não entram no prompt base (0 bytes) — são consultados sob demanda via ferramenta. A busca web lê primeiro trechos curtos (`web_search`) e só abre a página escolhida (`web_extract`). Histórico da cozinha, preços e cardápio também só entram quando solicitados. Orçamento fixo medido: **~4,7k tokens/turno**. A janela de conversa tem política explícita em [config.yaml](config.yaml): `proactive_prune_tokens: 40000` (poda determinística sem LLM de retornos grandes antigos, como páginas de `web_extract`) e `threshold_tokens: 60000` em modo `lean`, substituindo o piso padrão de 150k do Hermes 1.1.1.
 
 - **Trade-off:** regras de condução vão em todo turno; em troca, o custo é baixo e o modelo não pula travas críticas. ([ADR-0011](docs/adr/0011-context-engineering-memoria-e-progressive-disclosure.md))
 
@@ -117,7 +117,7 @@ A memória livre em texto do Hermes fica desligada: saldo, reservas e preços pr
 
 | Horizonte | Onde mora | O que guarda |
 | :--- | :--- | :--- |
-| Curto prazo | Janela e compressão do Hermes | Diálogo atual e candidatas da web |
+| Curto prazo | Janela e compressão explícita do Hermes (poda em 40k, resumo lean em 60k) | Diálogo atual e candidatas da web |
 | Médio prazo | SQLite operacional (`local/sabor.db`) | Pratos aceitos, reservas, compras e lotes de sobras |
 | Longo prazo | SQLite de perfil + `.xlsx` só leitura + `state.db` | Restrições, preferências, pesos, preços pagos e auditoria |
 
